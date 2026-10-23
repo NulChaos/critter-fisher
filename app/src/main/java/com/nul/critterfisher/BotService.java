@@ -88,7 +88,18 @@ public class BotService extends Service implements Bot.Host {
     private Detect.Screen candidate = Detect.Screen.OTHER, manualOverrideScreen = null;
     private long candidateSince = 0;
 
+    /**
+     * Which modes are switched on: fishing, pinball, goldrush, zobo farm, shaman hunt.
+     * Disabled modes stay in the code - flip a flag to bring one back.
+     */
+    static final boolean[] MODE_ENABLED = {true, false, false, false, false};
+
     private static int modeFor(Detect.Screen s) {
+        int m = modeForRaw(s);
+        return m >= 0 && MODE_ENABLED[m] ? m : -1;
+    }
+
+    private static int modeForRaw(Detect.Screen s) {
         switch (s) {
             case FISHING: return 0;
             case PINBALL: return 1;
@@ -146,6 +157,7 @@ public class BotService extends Service implements Bot.Host {
     private void selectMode(int i) {
         if (modes == null) return;
         i = Math.max(0, Math.min(modes.length - 1, i));
+        if (!MODE_ENABLED[i]) i = 0;                      // disabled modes fall back to fishing
         userStopped = true;
         if (current != null) current.setRunning(false);
         current = modes[i];
@@ -581,6 +593,9 @@ public class BotService extends Service implements Bot.Host {
         TextView snap = button("📷", 0xFF3A4660);
         header.addView(title);
         header.addView(modeBtn);
+        int enabledCount = 0;
+        for (boolean on : MODE_ENABLED) if (on) enabledCount++;
+        if (enabledCount < 2) modeBtn.setVisibility(View.GONE);
         header.addView(playBtn);
         header.addView(gear);
         header.addView(snap);
@@ -753,7 +768,12 @@ public class BotService extends Service implements Bot.Host {
         });
         modeBtn.setOnClickListener(v -> {
             manualOverrideScreen = lastScreen;
-            selectMode((currentIndex() + 1) % modes.length);
+            int next = currentIndex();
+            for (int k = 0; k < modes.length; k++) {      // next enabled mode
+                next = (next + 1) % modes.length;
+                if (MODE_ENABLED[next]) break;
+            }
+            selectMode(next);
         });
 
         panelLp = new WindowManager.LayoutParams(
