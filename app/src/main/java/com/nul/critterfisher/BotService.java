@@ -1009,14 +1009,15 @@ public class BotService extends Service implements Bot.Host {
             float cw = b.pitchX * kx, ch = b.pitchY * ky;
             p.setTextAlign(Paint.Align.CENTER);
             p.setTypeface(Typeface.DEFAULT_BOLD);
-            p.setTextSize(ch * 0.2f);
+            p.setTextSize(ch * 0.18f);
             for (int i = 0; i < b.n * b.n; i++) {
                 if (b.cells[i] != TreasureSolver.TILE) continue;
                 float x0 = (b.x0 + (i % b.n) * b.pitchX) * kx, y0 = (b.y0 + (i / b.n) * b.pitchY) * ky;
                 double pr = a.prob[i];
                 boolean sure = pr > 0.995, best = i == a.best;
-                // bright colours only: dark marks would look like tile outlines to the reader
-                int col = sure ? 0xFFFFC21A : best ? 0xFF2BFF5E : pr >= 0.5 ? 0xFFFF5A3C : pr >= 0.25 ? 0xFFFF9F1C : 0xFFFFF27A;
+                // white on bright pills: nothing dark, which the reader could mistake for tile outlines
+                int col = sure ? 0xFFE8A200 : best ? 0xFF16B84A : pr >= 0.5 ? 0xFFE8382E
+                        : pr >= 0.25 ? 0xFFF07F12 : 0xFF8C6CF0;
                 if (sure || best) {
                     p.setStyle(Paint.Style.STROKE);
                     p.setStrokeWidth(dp(2.5f));
@@ -1024,11 +1025,14 @@ public class BotService extends Service implements Bot.Host {
                     float in = cw * 0.03f;
                     c.drawRoundRect(x0 + in, y0 + in, x0 + cw - in, y0 + ch * 0.92f - in, cw * 0.12f, cw * 0.12f, p);
                 }
+                String label = sure ? "✓ 100" : pr < 0.005 ? "0" : String.format(Locale.US, "%.0f%%", Math.max(1, pr * 100));
+                if (best && !sure) label = "DIG " + label;
+                float tw = p.measureText(label) + cw * 0.12f;
                 p.setStyle(Paint.Style.FILL);
                 p.setColor(col);
-                String label = sure ? "✓" : pr < 0.005 ? "0" : String.format(Locale.US, "%.0f", Math.max(1, pr * 100));
-                c.drawText(label, x0 + cw / 2, y0 + ch * 0.2f, p);
-                if (best && !sure) c.drawText("DIG", x0 + cw / 2, y0 + ch * 0.9f, p);
+                c.drawRoundRect(x0 + cw / 2 - tw / 2, y0 + ch * 0.03f, x0 + cw / 2 + tw / 2, y0 + ch * 0.25f, ch * 0.1f, ch * 0.1f, p);
+                p.setColor(Color.WHITE);
+                c.drawText(label, x0 + cw / 2, y0 + ch * 0.205f, p);
             }
         }
     }
