@@ -8,4 +8,6 @@ public interface Mode extends Runnable {
     void setRunning(boolean r);
     void kill();
     Bot.Status status();
+    /** Advisor modes only read the screen, so they work without the tap service. */
+    default boolean needsTaps() { return true; }
 }

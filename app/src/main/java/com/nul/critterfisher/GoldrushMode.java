@@ -33,6 +33,7 @@ public class GoldrushMode implements Mode {
     @Override public void setRunning(boolean r) { running = r; }
     @Override public void kill() { alive = false; running = false; }
     @Override public Bot.Status status() { return st; }
+    @Override public boolean needsTaps() { return false; }
 
     @Override public void run() {
         while (alive) {

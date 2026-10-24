@@ -75,9 +75,11 @@ public class BotService extends Service implements Bot.Host {
     private PinballBot pinball;
     private Mode[] modes;
     private volatile Mode current;
-    private LinearLayout fishSettings, pinballSettings, goldrushSettings, zoboSettings, shamanSettings;
+    private LinearLayout fishSettings, pinballSettings, goldrushSettings, zoboSettings, shamanSettings, treasureSettings;
 
-    private static final String[] MODE_ICONS = {"🎣", "🎱", "🏝", "🧟", "🎯"};
+    private static final String[] MODE_ICONS = {"🎣", "🎱", "🏝", "🧟", "🎯", "💎"};
+    private TreasureHuntMode treasure;
+    private BoardView boardView;
     private ShamanHunterMode shaman;
     private GoldrushMode goldrush;
     private ZoboFarmMode zobo;
@@ -89,10 +91,10 @@ public class BotService extends Service implements Bot.Host {
     private long candidateSince = 0;
 
     /**
-     * Which modes are switched on: fishing, pinball, goldrush, zobo farm, shaman hunt.
+     * Which modes are switched on: fishing, pinball, goldrush, zobo farm, shaman hunt, treasure.
      * Disabled modes stay in the code - flip a flag to bring one back.
      */
-    static final boolean[] MODE_ENABLED = {true, false, false, false, false};
+    static final boolean[] MODE_ENABLED = {true, false, false, false, false, true};
 
     private static int modeFor(Detect.Screen s) {
         int m = modeForRaw(s);
@@ -105,6 +107,7 @@ public class BotService extends Service implements Bot.Host {
             case PINBALL: return 1;
             case GOLDRUSH: return 2;
             case ZOBO: return ZoboFarmMode.lobbyArena == 7 ? 4 : 3;   // Vienzobo -> hunter
+            case TREASURE: return 5;
             default: return -1;
         }
     }
@@ -131,7 +134,7 @@ public class BotService extends Service implements Bot.Host {
             if (want < 0 || want == currentIndex()) return;
             boolean wasRunning = current.isRunning();
             selectMode(want);
-            if (want == 2 || (Settings.autoStart && wasRunning)) {
+            if (!modes[want].needsTaps() || (Settings.autoStart && wasRunning)) {
                 startSession();
                 current.setRunning(true);
                 shown.running = true;
@@ -173,7 +176,8 @@ public class BotService extends Service implements Bot.Host {
                 : i == 1 ? "Pinball: open the Goldrush tab, then press ▶"
                 : i == 2 ? "Goldrush advisor: open the Island Goldrush map"
                 : i == 3 ? "Zobo farm: pick Trozobo (1x) in the menu, Start Now, then press ▶"
-                : "Shaman hunt: select Vienzobo (200x) in the Zobo menu, then press ▶";
+                : i == 4 ? "Shaman hunt: select Vienzobo (200x) in the Zobo menu, then press ▶"
+                : "Treasure Hunt: open the dig board - odds appear on the tiles";
         if (modeBtn != null) {
             modeBtn.setText(MODE_ICONS[i]);
             miniBar.setVisibility(i == 0 && !Settings.minimized ? View.VISIBLE : View.GONE);
@@ -182,6 +186,7 @@ public class BotService extends Service implements Bot.Host {
             goldrushSettings.setVisibility(i == 2 ? View.VISIBLE : View.GONE);
             zoboSettings.setVisibility(i == 3 ? View.VISIBLE : View.GONE);
             shamanSettings.setVisibility(i == 4 ? View.VISIBLE : View.GONE);
+            treasureSettings.setVisibility(i == 5 ? View.VISIBLE : View.GONE);
         }
         refreshUi();
     }
@@ -272,7 +277,9 @@ public class BotService extends Service implements Bot.Host {
         new Thread(zobo, "zobo").start();
         shaman = new ShamanHunterMode(this);
         new Thread(shaman, "shaman").start();
-        modes = new Mode[]{bot, pinball, goldrush, zobo, shaman};
+        treasure = new TreasureHuntMode(this);
+        new Thread(treasure, "treasure").start();
+        modes = new Mode[]{bot, pinball, goldrush, zobo, shaman, treasure};
         selectMode(Settings.mode);
         applyMinimized();
         refreshUi();
@@ -315,6 +322,7 @@ public class BotService extends Service implements Bot.Host {
         if (modes != null) for (Mode m : modes) m.kill();
         try { if (panel != null) wm.removeView(panel); } catch (Exception ignored) { }
         try { if (strip != null) wm.removeView(strip); } catch (Exception ignored) { }
+        try { if (boardView != null) wm.removeView(boardView); } catch (Exception ignored) { }
         if (vd != null) vd.release();
         if (projection != null) projection.stop();
         if (reader != null) reader.close();
@@ -528,6 +536,7 @@ public class BotService extends Service implements Bot.Host {
             shown.catches = c.catches; shown.fps = c.fps; shown.zoneL = c.zoneL;
             shown.zoneR = c.zoneR; shown.innerL = c.innerL; shown.innerR = c.innerR;
             shown.marker = c.marker; shown.tapX = c.tapX; shown.tapAtMs = c.tapAtMs;
+            if (cur == treasure) updateTreasureLabels();
             if (wasRunning && !c.running && !userStopped) onAutoStop(c.message);
             wasRunning = c.running;
             refreshUi();
@@ -629,6 +638,9 @@ public class BotService extends Service implements Bot.Host {
         shamanSettings = new LinearLayout(this);
         shamanSettings.setOrientation(LinearLayout.VERTICAL);
         settingsBox.addView(shamanSettings);
+        treasureSettings = new LinearLayout(this);
+        treasureSettings.setOrientation(LinearLayout.VERTICAL);
+        settingsBox.addView(treasureSettings);
         StringBuilder gtips = new StringBuilder("Goldrush advisor (read-only, never taps)\n");
         for (String tipText : GoldrushMode.TIPS) gtips.append("• ").append(tipText).append('\n');
         goldrushSettings.addView(text(gtips.toString(), 11, 0xFFDDE6FF));
@@ -719,6 +731,8 @@ public class BotService extends Service implements Bot.Host {
                 + "does costs coins. Tap 📷 whenever you see a Shaman (or a mistake) to save the "
                 + "screen to Pictures/CritterFisher, and send those files over.", 11, 0xFF8FA0BD));
 
+        buildTreasureSettings();
+
         target = settingsBox;
         TextView gen = text("All modes", 12, 0xFFBFD4FF);
         gen.setTypeface(Typeface.DEFAULT_BOLD);
@@ -740,12 +754,12 @@ public class BotService extends Service implements Bot.Host {
         panel.addView(settingsBox);
 
         playBtn.setOnClickListener(v -> {
-            if (TapService.instance == null) {
+            Mode m = current;
+            if (TapService.instance == null && m.needsTaps()) {
                 shown.message = "Tap service is OFF - enable it in Accessibility";
                 refreshUi();
                 return;
             }
-            Mode m = current;
             if (!m.isRunning()) startSession(); else userStopped = true;
             m.setRunning(!m.isRunning());
             shown.running = m.isRunning();
@@ -822,6 +836,26 @@ public class BotService extends Service implements Bot.Host {
         }
         if (Build.VERSION.SDK_INT >= 30) sl.setFitInsetsTypes(0);
         wm.addView(strip, sl);
+
+        // ---- Treasure Hunt odds layer: covers the whole screen, never takes touches
+        boardView = new BoardView(this);
+        WindowManager.LayoutParams bl2 = new WindowManager.LayoutParams(realW, realH, overlayType(),
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT);
+        bl2.gravity = Gravity.TOP | Gravity.START;
+        bl2.alpha = 0.8f;   // Android only lets touches pass through overlays at <= 80% opacity
+        if (Build.VERSION.SDK_INT >= 28) {
+            bl2.layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        }
+        if (Build.VERSION.SDK_INT >= 30) bl2.setFitInsetsTypes(0);
+        wm.addView(boardView, bl2);
+        // keep the panel above the odds layer
+        wm.removeView(panel);
+        wm.addView(panel, panelLp);
     }
 
     private LinearLayout target;     // where addSlider/addCheck put their views
@@ -886,6 +920,117 @@ public class BotService extends Service implements Bot.Host {
                 label, shown.catches, tapState, session, shown.bait, shown.message));
         miniBar.invalidate();
         strip.invalidate();
+        if (boardView != null) boardView.invalidate();
+    }
+
+    // ------------------------------------------------------------ Treasure Hunt
+    private TextView thStageBtn, thSetBtn;
+
+    private void buildTreasureSettings() {
+        target = treasureSettings;
+        treasureSettings.addView(text("Treasure Hunt advisor (read-only, never digs)", 12, 0xFFBFD4FF));
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        TextView minus = button("−", 0xFF3A4660), plus = button("+", 0xFF3A4660);
+        thStageBtn = text("", 13, Color.WHITE);
+        thStageBtn.setPadding(dp(8), 0, dp(8), 0);
+        thSetBtn = button("", 0xFF5B4BB0);
+        row.addView(text("Stage", 12, 0xFFDDE6FF));
+        row.addView(minus);
+        row.addView(thStageBtn);
+        row.addView(plus);
+        row.addView(thSetBtn);
+        treasureSettings.addView(row);
+        minus.setOnClickListener(v -> changeStage(-1));
+        plus.setOnClickListener(v -> changeStage(1));
+        thSetBtn.setOnClickListener(v -> {
+            int sets = TreasurePresets.setCount(Settings.thStage);
+            Settings.thSet = Settings.thSet + 1 >= sets ? -1 : Settings.thSet + 1;
+            Settings.save(this);
+            treasure.dirty = true;
+            updateTreasureLabels();
+        });
+        addCheck("Follow the stage automatically", Settings.thAutoStage, v -> Settings.thAutoStage = v);
+        treasureSettings.addView(text("Set = which treasures this stage hides. Auto works it out from "
+                + "what you dig; if you can see them in the panel above the board, pick it here. "
+                + "Green box = best tile to dig, gold = certainly treasure. A revealed piece shows "
+                + "which way its treasure runs, and the odds use that.", 11, 0xFF8FA0BD));
+        updateTreasureLabels();
+    }
+
+    private void changeStage(int d) {
+        Settings.thStage = Math.max(1, Math.min(24, Settings.thStage + d));
+        Settings.thSet = -1;
+        Settings.save(this);
+        treasure.dirty = true;
+        updateTreasureLabels();
+    }
+
+    private void updateTreasureLabels() {
+        if (thStageBtn == null) return;
+        int st = Settings.thStage;
+        thStageBtn.setText(st + "  (" + TreasurePresets.SIZE[st - 1] + "x" + TreasurePresets.SIZE[st - 1] + ")");
+        int sets = TreasurePresets.setCount(st);
+        thSetBtn.setText(Settings.thSet < 0 ? "Set: auto" : "Set " + TreasureAnalysis.setLabel(Settings.thSet));
+        thSetBtn.setVisibility(sets > 1 ? View.VISIBLE : View.GONE);
+        StringBuilder sb = new StringBuilder();
+        for (int s = 0; s < sets; s++) {
+            if (s > 0) sb.append('\n');
+            if (sets > 1) sb.append(TreasureAnalysis.setLabel(s)).append(": ");
+            int[][] g = TreasurePresets.groups(st, s);
+            for (int k = 0; k < g.length; k++) {
+                if (k > 0) sb.append(", ");
+                sb.append(g[k][2]).append("× ").append(TreasurePresets.name(g[k][0], g[k][1]));
+            }
+        }
+        if (thSetsTv == null) {
+            thSetsTv = text("", 11, 0xFFDDE6FF);
+            treasureSettings.addView(thSetsTv, 2);
+        }
+        thSetsTv.setText(sb.toString());
+    }
+
+    private TextView thSetsTv;
+
+    /** Full-screen, untouchable layer that draws the odds on the Treasure Hunt tiles. */
+    class BoardView extends View {
+        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        BoardView(Context c) { super(c); }
+
+        @Override protected void onDraw(Canvas c) {
+            TreasureHuntMode t = treasure;
+            if (t == null || current != t || !t.isRunning() || !Settings.showMarkers) return;
+            TreasureVision.Board b = t.board;
+            TreasureAnalysis a = t.analysis;
+            if (b == null || a == null || a.n != b.n || a.prob == null || lastScreen != Detect.Screen.TREASURE) return;
+            float kx = getWidth() / Detect.REF_W, ky = getHeight() / Detect.REF_H;
+            float cw = b.pitchX * kx, ch = b.pitchY * ky;
+            p.setTextAlign(Paint.Align.CENTER);
+            p.setTypeface(Typeface.DEFAULT_BOLD);
+            p.setTextSize(ch * 0.2f);
+            for (int i = 0; i < b.n * b.n; i++) {
+                if (b.cells[i] != TreasureSolver.TILE) continue;
+                float x0 = (b.x0 + (i % b.n) * b.pitchX) * kx, y0 = (b.y0 + (i / b.n) * b.pitchY) * ky;
+                double pr = a.prob[i];
+                boolean sure = pr > 0.995, best = i == a.best;
+                // bright colours only: dark marks would look like tile outlines to the reader
+                int col = sure ? 0xFFFFC21A : best ? 0xFF2BFF5E : pr >= 0.5 ? 0xFFFF5A3C : pr >= 0.25 ? 0xFFFF9F1C : 0xFFFFF27A;
+                if (sure || best) {
+                    p.setStyle(Paint.Style.STROKE);
+                    p.setStrokeWidth(dp(2.5f));
+                    p.setColor(col);
+                    float in = cw * 0.03f;
+                    c.drawRoundRect(x0 + in, y0 + in, x0 + cw - in, y0 + ch * 0.92f - in, cw * 0.12f, cw * 0.12f, p);
+                }
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(col);
+                String label = sure ? "✓" : pr < 0.005 ? "0" : String.format(Locale.US, "%.0f", Math.max(1, pr * 100));
+                c.drawText(label, x0 + cw / 2, y0 + ch * 0.2f, p);
+                if (best && !sure) c.drawText("DIG", x0 + cw / 2, y0 + ch * 0.9f, p);
+            }
+        }
     }
 
     /** Draws the bar: yellow zone, white aim window, cyan marker, magenta last tap. */

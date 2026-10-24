@@ -33,6 +33,8 @@ public class Settings {
     public static volatile boolean autoStart = false;
     /** Experimental: Android 14+ "share a single app". Off by default - froze a Samsung phone. */
     public static volatile boolean shareSingleApp = false;
+    public static volatile int thStage = 1, thSet = -1;     // Treasure Hunt; set -1 = work it out
+    public static volatile boolean thAutoStage = true;
     public static volatile int calcCurrency = 2, calcTarget = 100;                  // 0 fishing, 1 pinball
 
     public static void load(Context c) {
@@ -65,6 +67,9 @@ public class Settings {
         shareSingleApp = p.getBoolean("single", shareSingleApp);
         calcCurrency = p.getInt("calcCur", calcCurrency);
         calcTarget = p.getInt("calcN", calcTarget);
+        thStage = p.getInt("thStage", thStage);
+        thSet = p.getInt("thSet", thSet);
+        thAutoStage = p.getBoolean("thAuto", thAutoStage);
     }
 
     public static void save(Context c) {
@@ -82,6 +87,7 @@ public class Settings {
                 .putInt("shRooms", shamanMaxRooms).putInt("shScan", shamanScanMs)
                 .putInt("shReuse", shamanReuseSec).putInt("shFight", shamanMaxFightSec)
                 .putBoolean("shAuto", shamanAutoFight).putInt("calcCur", calcCurrency)
-                .putInt("calcN", calcTarget).apply();
+                .putInt("calcN", calcTarget).putInt("thStage", thStage).putInt("thSet", thSet)
+                .putBoolean("thAuto", thAutoStage).apply();
     }
 }

@@ -370,10 +370,42 @@ public class Detect {
         return sel;
     }
 
-    public enum Screen { FISHING, PINBALL, GOLDRUSH, ZOBO, OTHER }
+    // ------------------------------------------------------------ Treasure Hunt
+    static boolean isDirt(int r, int g, int b) {
+        return Math.abs(r - 102) + Math.abs(g - 69) + Math.abs(b - 79) < 42;
+    }
+
+    static boolean isTileColor(int r, int g, int b) {
+        boolean blue = b > 170 && g > 140 && r < 170;
+        boolean purple = b > 170 && r > 90 && r < 200 && g < 160 && b - g > 40;
+        return blue || purple;
+    }
+
+    /**
+     * Treasure Hunt board: the dig area is made only of blue/purple tiles, their dark outlines
+     * and mauve dirt (plus whatever has been dug up). Works for 5x5, 6x6 and 7x7.
+     */
+    public static boolean isTreasureBoard(Frame f) {
+        int tot = 0, dirt = 0, tile = 0, outline = 0;
+        for (float y = 925; y < 1585; y += 22) {
+            for (float x = 140; x < 790; x += 20) {
+                int X = f.sx(x), Y = f.sy(y);
+                int r = f.r(X, Y), g = f.g(X, Y), b = f.b(X, Y);
+                tot++;
+                if (isDirt(r, g, b)) dirt++;
+                else if (isTileColor(r, g, b)) tile++;
+                else if (r < 40 && g < 95 && b < 125) outline++;
+            }
+        }
+        float d = dirt / (float) tot, t = tile / (float) tot, o = outline / (float) tot;
+        return d > 0.04f && t > 0.08f && d + t + o > 0.72f;
+    }
+
+    public enum Screen { FISHING, PINBALL, GOLDRUSH, ZOBO, TREASURE, OTHER }
 
     /** Which game screen is showing (used for automatic mode switching). */
     public static Screen screenOf(Frame f) {
+        if (isTreasureBoard(f)) return Screen.TREASURE;
         if (isPinballScreen(f)) return Screen.PINBALL;
         if (isGoldrushMap(f)) return Screen.GOLDRUSH;   // before fishing: map colours can fool it
         if (isZoboArena(f)) return Screen.ZOBO;
