@@ -118,12 +118,12 @@ public class ZoboFarmMode implements Mode {
                     btn[0], btn[1], titleVisible ? "seen" : "hidden", sim, lobby, lobbyArena);
             // In the arena if the Enrage/Lock On buttons are there OR the Trozobo title is
             // (Zobos, stars and pop-ups walking over the buttons used to read as "left")
-            if (lobby < 0 && (buttons || (titleVisible && sim >= 0.85f))) {
+            if (lobby < 0 && (buttons || (titleVisible && sim >= 0.80f))) {
                 offSince = -1;
                 arenaSeen = now();
                 // Lobby not seen (app started inside the arena): a clearly readable Trozobo
-                // title is enough on its own. Vienzobo's title scores ~0.5 against it.
-                boolean titleSure = titleVisible && sim >= 0.85f;
+                // title is enough on its own. Vienzobo's title scores ~0.5 against it; Trozobo 0.84-1.0.
+                boolean titleSure = titleVisible && sim >= 0.80f;
                 if (lobbyArena < 0 && !titleSure) {
                     letGo();
                     note("can't confirm Trozobo", why);
@@ -157,7 +157,7 @@ public class ZoboFarmMode implements Mode {
                 if (Settings.zoboHold) {
                     // hold to fire: keep the finger down and slide it onto the darkest Zobo
                     long seg = Math.max(250, Settings.zoboIntervalMs);
-                    if (!host.hold(t, Math.max(60, seg - 80))) {   // segment ends before the next: finger stays down, nothing overlaps
+                    if (!host.hold(t, Math.max(100, seg - 30))) {   // ends just before the next segment: no overlap
                         note("hold rejected", "(tap service off or gesture refused)");
                         stop("Tap service is OFF - enable it in Accessibility settings");
                         continue;

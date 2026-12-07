@@ -14,65 +14,51 @@ public class TapService extends AccessibilityService {
     @Override public void onInterrupt() { }
     @Override public void onDestroy() { release(); instance = null; super.onDestroy(); }
 
-    // ---- press-and-hold: one finger kept down, moved between targets, lifted on release()
-    private static GestureDescription.StrokeDescription held;
+    // ---- press-and-hold, as back-to-back presses: each segment presses where the last one
+    // ended, drags onto the new target and lifts just before the next segment starts.
+    // (Continued strokes kept getting cancelled by the system on Android 17.)
+    private static boolean holding;
     private static float heldX, heldY;
+    private static long lastHoldEndNs;
 
     private static final GestureResultCallback HOLD_CB = new GestureResultCallback() {
         @Override public void onCancelled(GestureDescription g) {
-            synchronized (TapService.class) {
-                // only the stroke we're still holding matters; an older segment being
-                // superseded by its own continuation is normal
-                if (held == null || g.getStrokeCount() == 0 || g.getStroke(0) != held) return;
-                held = null;
-            }
-            Log.d("tap", "hold cancelled by the system (a real touch or another gesture)");
+            Log.d("tap", "hold segment cancelled by the system (a real touch or another gesture)");
         }
     };
 
-    /**
-     * Puts a finger down at (x, y), or slides the held finger there, and keeps it down for at
-     * least segMs (it stays down after that until the next hold() or release()).
-     */
+    /** Presses for segMs, dragging from where the previous segment ended to (x, y). */
     public static synchronized boolean hold(float x, float y, long segMs) {
         TapService s = instance;
         if (s == null) return false;
         Path p = new Path();
-        GestureDescription.StrokeDescription st;
-        if (held == null) {
-            p.moveTo(x, y);
-            st = new GestureDescription.StrokeDescription(p, 0, segMs, true);
+        boolean chain = holding && System.nanoTime() - lastHoldEndNs < 400_000_000L;
+        if (chain) { p.moveTo(heldX, heldY); p.lineTo(x, y); }
+        else p.moveTo(x, y);
+        boolean ok = s.dispatchGesture(new GestureDescription.Builder()
+                .addStroke(new GestureDescription.StrokeDescription(p, 0, Math.max(60, segMs))).build(), HOLD_CB, null);
+        if (ok) {
+            holding = true;
+            heldX = x;
+            heldY = y;
+            lastHoldEndNs = System.nanoTime() + Math.max(60, segMs) * 1_000_000L;
         } else {
-            p.moveTo(heldX, heldY);
-            p.lineTo(x, y);
-            st = held.continueStroke(p, 0, segMs, true);
+            holding = false;
+            Log.d("tap", "hold dispatch refused");
         }
-        boolean ok = s.dispatchGesture(new GestureDescription.Builder().addStroke(st).build(), HOLD_CB, null);
-        if (ok) { held = st; heldX = x; heldY = y; } else { held = null; Log.d("tap", "hold dispatch refused"); }
         return ok;
     }
 
-    /** Lifts the held finger, if any. */
-    public static synchronized void release() {
-        TapService s = instance;
-        GestureDescription.StrokeDescription h = held;
-        held = null;
-        if (s == null || h == null) return;
-        Path p = new Path();
-        p.moveTo(heldX, heldY);
-        try {
-            s.dispatchGesture(new GestureDescription.Builder()
-                    .addStroke(h.continueStroke(p, 0, 20, false)).build(), null, null);
-        } catch (Exception ignored) { }
-    }
+    /** Stop holding: the current segment ends by itself within one segment. */
+    public static synchronized void release() { holding = false; }
 
-    public static synchronized boolean isHolding() { return held != null; }
+    public static synchronized boolean isHolding() { return holding; }
 
     /** Tap at absolute screen pixels. Returns false if the service is off. */
     public static boolean tap(float x, float y) {
         TapService s = instance;
         if (s == null) return false;
-        synchronized (TapService.class) { held = null; }      // a new gesture cancels any hold
+        synchronized (TapService.class) { holding = false; }   // a new gesture cancels any hold
         Path p = new Path();
         p.moveTo(x, y);
         GestureDescription g = new GestureDescription.Builder()
