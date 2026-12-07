@@ -217,12 +217,19 @@ public class Detect {
      * Any Zobo Shooter arena, recognised from the Enrage and Lock On buttons at the bottom
      * right, which never move and which the overlay panel at the top can't hide.
      */
-    public static boolean isZoboArena(Frame f) {
-        // Orange/yellow flame of the Enrage icon and purple ring of the Lock On icon.
+    /** {Enrage flame coverage, Lock On ring coverage} - for the debug log. */
+    public static float[] zoboButtonScores(Frame f) {
         float flame = coverage(f, 790, 1495, 870, 1590,
                 (r, g, b) -> r > 200 && g > 90 && g < 235 && b < 110);
         float ring = coverage(f, 785, 1700, 875, 1790,
                 (r, g, b) -> b > 170 && b - g > 45 && r > 110);
+        return new float[]{flame, ring};
+    }
+
+    public static boolean isZoboArena(Frame f) {
+        // Orange/yellow flame of the Enrage icon and purple ring of the Lock On icon.
+        float[] sc = zoboButtonScores(f);
+        float flame = sc[0], ring = sc[1];
         // arenas measure ~0.21-0.26 flame and ~0.30 ring; full-screen transitions are 1.0 flame
         return flame > 0.12f && flame < 0.6f && ring > 0.15f && ring < 0.6f
                 && !isGoldrushMap(f);              // its League button has similar colours
@@ -353,8 +360,12 @@ public class Detect {
                 if (d > best) { best = d; at = new float[]{cx, cy}; }
             }
         }
+        lastTargetDark = best;
         return best >= 0.15f ? at : null;
     }
+
+    /** Darkness of the best spot zoboTarget found last time (needs >= 0.15) - for the log. */
+    public static volatile float lastTargetDark;
 
     /**
      * Zobo Shooter lobby: returns the selected arena (0 = Trozobo, 7 = Vienzobo) from the

@@ -20,7 +20,13 @@ public class TapService extends AccessibilityService {
 
     private static final GestureResultCallback HOLD_CB = new GestureResultCallback() {
         @Override public void onCancelled(GestureDescription g) {
-            synchronized (TapService.class) { held = null; }   // a real touch or other gesture broke it
+            synchronized (TapService.class) {
+                // only the stroke we're still holding matters; an older segment being
+                // superseded by its own continuation is normal
+                if (held == null || g.getStrokeCount() == 0 || g.getStroke(0) != held) return;
+                held = null;
+            }
+            Log.d("tap", "hold cancelled by the system (a real touch or another gesture)");
         }
     };
 
@@ -42,7 +48,7 @@ public class TapService extends AccessibilityService {
             st = held.continueStroke(p, 0, segMs, true);
         }
         boolean ok = s.dispatchGesture(new GestureDescription.Builder().addStroke(st).build(), HOLD_CB, null);
-        if (ok) { held = st; heldX = x; heldY = y; } else held = null;
+        if (ok) { held = st; heldX = x; heldY = y; } else { held = null; Log.d("tap", "hold dispatch refused"); }
         return ok;
     }
 

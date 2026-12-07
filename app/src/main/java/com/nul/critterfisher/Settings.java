@@ -23,7 +23,7 @@ public class Settings {
     public static volatile boolean autoSwitch = true;
     public static volatile int zoboShots = 1000;          // 0 = no limit
     public static volatile int zoboIntervalMs = 500;
-    public static volatile boolean zoboAutoStart = true, zoboHold = true;
+    public static volatile boolean zoboAutoStart = true, zoboHold = true, showLog = false;
     public static volatile int shamanHunts = 3;           // 0 = no limit
     public static volatile int shamanMaxRooms = 150;      // 0 = no limit
     public static volatile int shamanScanMs = 4000;
@@ -60,6 +60,7 @@ public class Settings {
         zoboIntervalMs = p.getInt("zMs", zoboIntervalMs);
         zoboAutoStart = p.getBoolean("zAuto", zoboAutoStart);
         zoboHold = p.getBoolean("zHold", zoboHold);
+        showLog = p.getBoolean("showLog", showLog);
         shamanHunts = p.getInt("shN", shamanHunts);
         shamanMaxRooms = p.getInt("shRooms", shamanMaxRooms);
         shamanScanMs = p.getInt("shScan", shamanScanMs);
@@ -86,7 +87,7 @@ public class Settings {
                 .putBoolean("alert", alertOnPause).putBoolean("jitter", tapJitter)
                 .putBoolean("mini", minimized).putBoolean("autoSw", autoSwitch)
                 .putBoolean("autoSt", autoStart).putBoolean("single", shareSingleApp).putInt("zN", zoboShots)
-                .putInt("zMs", zoboIntervalMs).putBoolean("zAuto", zoboAutoStart).putBoolean("zHold", zoboHold).putInt("shN", shamanHunts)
+                .putInt("zMs", zoboIntervalMs).putBoolean("zAuto", zoboAutoStart).putBoolean("zHold", zoboHold).putBoolean("showLog", showLog).putInt("shN", shamanHunts)
                 .putInt("shRooms", shamanMaxRooms).putInt("shScan", shamanScanMs)
                 .putInt("shReuse", shamanReuseSec).putInt("shFight", shamanMaxFightSec)
                 .putBoolean("shAuto", shamanAutoFight).putInt("calcCur", calcCurrency)

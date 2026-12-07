@@ -435,6 +435,36 @@ public class BotService extends Service implements Bot.Host {
     private int savedFrames = 0;
 
     /** Saves the newest captured screen as a PNG in Pictures/CritterFisher, plus what the bot read. */
+    /** Writes the debug log to Download/CritterFisher so it can be shared. */
+    private void saveLog() {
+        String text = "Critter Fisher build " + myBuild + " · " + Build.MODEL + " · Android " + Build.VERSION.RELEASE
+                + " · screen " + realW + "x" + realH + "\n\n" + Log.all();
+        String name = "cf_log_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date()) + ".txt";
+        try {
+            OutputStream out;
+            String where;
+            if (Build.VERSION.SDK_INT >= 29) {
+                ContentValues cv = new ContentValues();
+                cv.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+                cv.put(MediaStore.MediaColumns.MIME_TYPE, "text/plain");
+                cv.put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/CritterFisher");
+                android.net.Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                out = getContentResolver().openOutputStream(uri);
+                where = "Download/CritterFisher/" + name;
+            } else {
+                File f = new File(getExternalFilesDir("logs"), name);
+                out = new FileOutputStream(f);
+                where = f.getPath();
+            }
+            out.write(text.getBytes("UTF-8"));
+            out.close();
+            shown.message = "💾 Log saved to " + where;
+        } catch (Exception e) {
+            shown.message = "Couldn't save log: " + e.getMessage();
+        }
+        refreshUi();
+    }
+
     @Override public void saveFrame(String tag) {
         new Thread(() -> {
             byte[] copy;
@@ -777,6 +807,15 @@ public class BotService extends Service implements Bot.Host {
                 v -> Settings.autoSwitch = v);
         addCheck("Keep running after an auto-switch", Settings.autoStart,
                 v -> Settings.autoStart = v);
+        addCheck("Show debug log on the panel", Settings.showLog, v -> { Settings.showLog = v; refreshUi(); });
+        LinearLayout logRow = new LinearLayout(this);
+        logRow.setOrientation(LinearLayout.HORIZONTAL);
+        TextView saveLog = button("💾 Save log", 0xFF3A4660), clearLog = button("Clear log", 0xFF3A4660);
+        logRow.addView(saveLog);
+        logRow.addView(clearLog);
+        settingsBox.addView(logRow);
+        saveLog.setOnClickListener(v -> saveLog());
+        clearLog.setOnClickListener(v -> { Log.clear(); Log.d("app", "log cleared"); refreshUi(); });
         panel.addView(settingsBox);
 
         playBtn.setOnClickListener(v -> {
@@ -940,10 +979,12 @@ public class BotService extends Service implements Bot.Host {
                     secs / 3600, secs / 60 % 60, secs % 60, done, perHour);
             if (!shown.running) session += " · stopped";
         }
-        statusTv.setText(String.format("b%d %s · %s · %s %d%s%s\n%s\n%s",
+        String status = String.format("b%d %s · %s · %s %d%s%s\n%s\n%s",
                 myBuild, m == null ? "" : m.name(),
                 shown.running ? shown.phase : "paused",
-                label, shown.catches, tapState, session, shown.bait, shown.message));
+                label, shown.catches, tapState, session, shown.bait, shown.message);
+        if (Settings.showLog) status += "\n— log —\n" + Log.tail(6).trim();
+        statusTv.setText(status);
         miniBar.invalidate();
         strip.invalidate();
         if (boardView != null) boardView.invalidate();
