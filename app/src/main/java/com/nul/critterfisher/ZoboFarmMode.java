@@ -142,9 +142,13 @@ public class ZoboFarmMode implements Mode {
             } else {
                 letGo();
                 st.phase = lobby >= 0 ? "in lobby" : "waiting for the arena";
-                if (offSince < 0) offSince = now();
-                // back in the lobby = really left; otherwise give pop-ups/animations time
-                else if (now() - offSince > (lobby >= 0 ? 2 : 20)) stop("Left the arena - paused");
+                // in the lobby: wait for Start Now. Elsewhere: give pop-ups/animations 20 s
+                if (lobby >= 0) {
+                    offSince = -1;
+                    st.message = lobby == 0 ? "Trozobo selected - press Start Now"
+                            : "Select Trozobo Arena (1x) - farming only runs there";
+                } else if (offSince < 0) offSince = now();
+                else if (now() - offSince > 20) stop("Left the arena - paused");
                 push(false);
                 LockSupport.parkNanos(150_000_000L);
             }

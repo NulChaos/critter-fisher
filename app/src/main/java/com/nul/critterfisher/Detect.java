@@ -415,7 +415,7 @@ public class Detect {
         if (isTreasureBoard(f)) return Screen.TREASURE;
         if (isPinballScreen(f)) return Screen.PINBALL;
         if (isGoldrushMap(f)) return Screen.GOLDRUSH;   // before fishing: map colours can fool it
-        if (isZoboArena(f)) return Screen.ZOBO;
+        if (isZoboArena(f) || zoboLobbyArena(f) >= 0) return Screen.ZOBO;   // arena or its lobby
         State s = stateOf(f, null);
         if (s != State.UNKNOWN) return Screen.FISHING;
         return Screen.OTHER;
