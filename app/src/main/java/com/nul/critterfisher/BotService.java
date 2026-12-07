@@ -379,7 +379,18 @@ public class BotService extends Service implements Bot.Host {
 
     private long lastTapNs = 0;
 
+    @Override public boolean coveredByOverlay(float rx, float ry) {
+        View pv = panel;
+        WindowManager.LayoutParams lp = panelLp;
+        if (pv == null || lp == null || pv.getWidth() == 0) return false;
+        float x = rx / Detect.REF_W * realW, y = ry / Detect.REF_H * realH;
+        int m = dp(10);
+        return x >= lp.x - m && x <= lp.x + pv.getWidth() + m && y >= lp.y - m && y <= lp.y + pv.getHeight() + m;
+    }
+
     @Override public synchronized boolean tap(float[] p) {
+        // A tap under our own panel lands on the panel, not the game: never send it.
+        if (coveredByOverlay(p[0], p[1])) return true;
         // Hard safety limit: never send gestures faster than one per 60 ms, whatever a mode does.
         long now = System.nanoTime();
         long wait = 60_000_000L - (now - lastTapNs);

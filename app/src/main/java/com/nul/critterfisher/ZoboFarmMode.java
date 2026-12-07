@@ -76,11 +76,13 @@ public class ZoboFarmMode implements Mode {
             int lobby = Detect.zoboLobbyArena(f);
             if (lobby >= 0) lobbyArena = lobby;
 
-            if (Detect.isZoboArena(f)) {
+            boolean[] title = Detect.titleMask(f);
+            boolean titleVisible = Detect.titleReadable(title);
+            float sim = titleVisible ? Detect.titleSimilarity(title, Detect.TROZOBO_TITLE) : 1f;
+            // In the arena if the Enrage/Lock On buttons are there OR the Trozobo title is
+            // (Zobos, stars and pop-ups walking over the buttons used to read as "left")
+            if (lobby < 0 && (Detect.isZoboArena(f) || (titleVisible && sim >= 0.85f))) {
                 offSince = -1;
-                boolean[] title = Detect.titleMask(f);
-                boolean titleVisible = Detect.titleReadable(title);
-                float sim = titleVisible ? Detect.titleSimilarity(title, Detect.TROZOBO_TITLE) : 1f;
                 // Lobby not seen (app started inside the arena): a clearly readable Trozobo
                 // title is enough on its own. Vienzobo's title scores ~0.5 against it.
                 boolean titleSure = titleVisible && sim >= 0.85f;
@@ -100,7 +102,7 @@ public class ZoboFarmMode implements Mode {
                     stop("Done - " + shots + " shots fired");
                     continue;
                 }
-                float[] t = Detect.zoboTarget(f);
+                float[] t = Detect.zoboTarget(f, host::coveredByOverlay);
                 if (t == null) {
                     st.phase = "waiting for Zobos";
                     push(false);
@@ -117,7 +119,8 @@ public class ZoboFarmMode implements Mode {
             } else {
                 st.phase = lobby >= 0 ? "in lobby" : "waiting for the arena";
                 if (offSince < 0) offSince = now();
-                else if (now() - offSince > 10) stop("Left the arena - paused");
+                // back in the lobby = really left; otherwise give pop-ups/animations time
+                else if (now() - offSince > (lobby >= 0 ? 2 : 20)) stop("Left the arena - paused");
                 push(false);
                 LockSupport.parkNanos(150_000_000L);
             }

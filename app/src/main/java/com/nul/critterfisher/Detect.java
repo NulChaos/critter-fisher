@@ -324,7 +324,12 @@ public class Detect {
     }
 
     /** Finds the best Zobo to shoot (densest dark outlines) inside the arena, avoiding pedestals. */
-    public static float[] zoboTarget(Frame f) {
+    public interface Skip { boolean skip(float refX, float refY); }
+
+    public static float[] zoboTarget(Frame f) { return zoboTarget(f, null); }
+
+    /** Darkest Zobo-sized spot in the play area, skipping cells under the app's panel. */
+    public static float[] zoboTarget(Frame f, Skip skipCell) {
         final int cell = 46;
         float best = 0;
         float[] at = null;
@@ -334,6 +339,8 @@ public class Detect {
                 if (cx < 165 && cy > 830 && cy < 1130) continue;        // left player's pedestal
                 if (cx > 760 && cy > 840 && cy < 1130) continue;        // right player's pedestal
                 if (cx > 235 && cx < 705 && cy > 1285) continue;        // your own pedestal
+                if (skipCell != null && (skipCell.skip(gx, gy) || skipCell.skip(gx + cell, gy)
+                        || skipCell.skip(gx, gy + cell) || skipCell.skip(gx + cell, gy + cell))) continue;
                 int x0 = f.sx(gx), x1 = f.sx(gx + cell), y0 = f.sy(gy), y1 = f.sy(gy + cell);
                 int n = 0, dark = 0;
                 for (int y = y0; y < y1; y += 2) {
