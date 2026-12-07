@@ -388,6 +388,13 @@ public class BotService extends Service implements Bot.Host {
         return x >= lp.x - m && x <= lp.x + pv.getWidth() + m && y >= lp.y - m && y <= lp.y + pv.getHeight() + m;
     }
 
+    @Override public boolean hold(float[] p, long segMs) {
+        if (coveredByOverlay(p[0], p[1])) { TapService.release(); return true; }
+        return TapService.hold(p[0] / Detect.REF_W * realW, p[1] / Detect.REF_H * realH, segMs);
+    }
+
+    @Override public void release() { TapService.release(); }
+
     @Override public synchronized boolean tap(float[] p) {
         // A tap under our own panel lands on the panel, not the game: never send it.
         if (coveredByOverlay(p[0], p[1])) return true;
@@ -722,9 +729,14 @@ public class BotService extends Service implements Bot.Host {
                 v -> Settings.zoboIntervalMs = v);
         addCheck("Start shooting as soon as I enter Trozobo", Settings.zoboAutoStart,
                 v -> Settings.zoboAutoStart = v);
+        addCheck("Hold to fire (finger stays down and follows the Zobos)", Settings.zoboHold, v -> {
+            Settings.zoboHold = v;
+            if (!v) TapService.release();
+        });
         zoboSettings.addView(text("Farms Lock On / Enrage in Trozobo Arena only (1 coin per shot). "
                 + "It checks the arena title (and the menu selection when it saw it) and "
-                + "refuses to shoot anywhere else.",
+                + "refuses to shoot anywhere else. Hold to fire: the time slider is how often it "
+                + "re-aims, and the shot limit only applies to tap mode.",
                 11, 0xFF8FA0BD));
 
         target = shamanSettings;

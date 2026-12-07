@@ -22,6 +22,7 @@ public class ZoboFarmMode implements Mode {
     private final Bot.Status st = new Bot.Status();
     private final Random rnd = new Random();
     private int shots = 0;
+    private double heldSec = 0, holdSince = -1;
     private double offSince = -1, lastStatus = 0;
 
     public ZoboFarmMode(Bot.Host host) { this.host = host; st.bait = "shots 0"; }
@@ -29,7 +30,13 @@ public class ZoboFarmMode implements Mode {
     @Override public String name() { return "Zobo farm"; }
     @Override public String counterLabel() { return "shots"; }
     @Override public boolean isRunning() { return running; }
-    @Override public void kill() { alive = false; running = false; }
+    @Override public void kill() { alive = false; running = false; letGo(); }
+
+    /** Lift the finger (hold mode) and bank the time it was down. */
+    private void letGo() {
+        if (holdSince >= 0) { heldSec += now() - holdSince; holdSince = -1; }
+        host.release();
+    }
     @Override public Bot.Status status() { return st; }
 
     @Override public void setRunning(boolean r) {
@@ -37,6 +44,7 @@ public class ZoboFarmMode implements Mode {
         if (r && target > 0 && shots >= target) shots = 0;
         offSince = -1;
         running = r;
+        if (!r) letGo();
     }
 
     static double now() { return System.nanoTime() / 1e9; }
@@ -52,6 +60,7 @@ public class ZoboFarmMode implements Mode {
 
     private void stop(String why) {
         running = false;
+        letGo();
         st.phase = "paused";
         st.message = why;
         push(true);
@@ -87,6 +96,7 @@ public class ZoboFarmMode implements Mode {
                 // title is enough on its own. Vienzobo's title scores ~0.5 against it.
                 boolean titleSure = titleVisible && sim >= 0.85f;
                 if (lobbyArena < 0 && !titleSure) {
+                    letGo();
                     st.phase = "can't confirm Trozobo";
                     st.message = "Move the panel off the arena title (top of the screen), or re-enter from the Zobo menu.";
                     push(false);
@@ -103,6 +113,19 @@ public class ZoboFarmMode implements Mode {
                     continue;
                 }
                 float[] t = Detect.zoboTarget(f, host::coveredByOverlay);
+                if (t == null) letGo();
+                if (t != null && Settings.zoboHold) {
+                    // hold to fire: keep the finger down and slide it onto the darkest Zobo
+                    long seg = Math.max(250, Settings.zoboIntervalMs);
+                    if (!host.hold(t, seg + 150)) { stop("Tap service is OFF - enable it in Accessibility settings"); continue; }
+                    if (holdSince < 0) holdSince = now();
+                    double secs = heldSec + now() - holdSince;
+                    st.phase = titleVisible ? "firing (holding)" : "firing (holding, title hidden by panel)";
+                    st.bait = String.format(java.util.Locale.US, "held %.0fs (1 coin per shot)", secs);
+                    push(false);
+                    sleepMs(seg);
+                    continue;
+                }
                 if (t == null) {
                     st.phase = "waiting for Zobos";
                     push(false);
@@ -117,6 +140,7 @@ public class ZoboFarmMode implements Mode {
                 push(false);
                 sleepMs((long) (Settings.zoboIntervalMs * (0.85 + 0.3 * rnd.nextDouble())));
             } else {
+                letGo();
                 st.phase = lobby >= 0 ? "in lobby" : "waiting for the arena";
                 if (offSince < 0) offSince = now();
                 // back in the lobby = really left; otherwise give pop-ups/animations time
