@@ -81,11 +81,17 @@ public class ZoboFarmMode implements Mode {
                 boolean[] title = Detect.titleMask(f);
                 boolean titleVisible = Detect.titleReadable(title);
                 float sim = titleVisible ? Detect.titleSimilarity(title, Detect.TROZOBO_TITLE) : 1f;
-                if (lobbyArena < 0) {
-                    stop("Open Trozobo from the Zobo Shooter menu first, so I can confirm the arena.");
+                // Lobby not seen (app started inside the arena): a clearly readable Trozobo
+                // title is enough on its own. Vienzobo's title scores ~0.5 against it.
+                boolean titleSure = titleVisible && sim >= 0.85f;
+                if (lobbyArena < 0 && !titleSure) {
+                    st.phase = "can't confirm Trozobo";
+                    st.message = "Move the panel off the arena title (top of the screen), or re-enter from the Zobo menu.";
+                    push(false);
+                    LockSupport.parkNanos(300_000_000L);
                     continue;
                 }
-                if (lobbyArena != 0 || sim < 0.75f) {
+                if ((lobbyArena >= 0 && lobbyArena != 0 && !titleSure) || sim < 0.75f) {
                     stop("Not Trozobo Arena - power-up farming only runs in the 1x room.");
                     continue;
                 }

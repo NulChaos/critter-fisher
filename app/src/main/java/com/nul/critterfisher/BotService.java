@@ -94,7 +94,7 @@ public class BotService extends Service implements Bot.Host {
      * Which modes are switched on: fishing, pinball, goldrush, zobo farm, shaman hunt, treasure.
      * Disabled modes stay in the code - flip a flag to bring one back.
      */
-    static final boolean[] MODE_ENABLED = {true, false, false, false, false, true};
+    static final boolean[] MODE_ENABLED = {true, false, false, true, false, true};
 
     private static int modeFor(Detect.Screen s) {
         int m = modeForRaw(s);
@@ -134,7 +134,8 @@ public class BotService extends Service implements Bot.Host {
             if (want < 0 || want == currentIndex()) return;
             boolean wasRunning = current.isRunning();
             selectMode(want);
-            if (!modes[want].needsTaps() || (Settings.autoStart && wasRunning)) {
+            boolean farm = want == 3 && Settings.zoboAutoStart;   // the farm itself refuses outside Trozobo
+            if (!modes[want].needsTaps() || farm || (Settings.autoStart && wasRunning)) {
                 startSession();
                 current.setRunning(true);
                 shown.running = true;
@@ -708,9 +709,11 @@ public class BotService extends Service implements Bot.Host {
                 v -> Settings.zoboShots = v);
         addSlider("Time between shots", "ms", 250, 3000, Settings.zoboIntervalMs,
                 v -> Settings.zoboIntervalMs = v);
+        addCheck("Start shooting as soon as I enter Trozobo", Settings.zoboAutoStart,
+                v -> Settings.zoboAutoStart = v);
         zoboSettings.addView(text("Farms Lock On / Enrage in Trozobo Arena only (1 coin per shot). "
-                + "Select Trozobo in the Zobo Shooter menu before entering - the bot checks both "
-                + "the menu selection and the arena title, and refuses to shoot anywhere else.",
+                + "It checks the arena title (and the menu selection when it saw it) and "
+                + "refuses to shoot anywhere else.",
                 11, 0xFF8FA0BD));
 
         target = shamanSettings;
