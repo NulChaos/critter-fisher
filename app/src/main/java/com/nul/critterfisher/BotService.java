@@ -698,6 +698,8 @@ public class BotService extends Service implements Bot.Host {
                 v -> Settings.tapLatencyMs = v);
         addSlider("Aim: stay off zone edges", "%", 0, 45, Settings.aimInsetPct,
                 v -> Settings.aimInsetPct = v);
+        addCheck("Auto-tune tap timing (learns from where the bobber stops)", Settings.autoLatency,
+                v -> Settings.autoLatency = v);
         addSlider("Reel-in tap interval", "ms", 40, 400, Settings.reelTapMs,
                 v -> Settings.reelTapMs = v);
         addCheck("Use bait (keep 4 active)", Settings.useBait, v -> Settings.useBait = v);

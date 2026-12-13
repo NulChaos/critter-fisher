@@ -46,6 +46,10 @@ public class Bot implements Mode {
     private final Tracker tracker = new Tracker();
     private final Status st = new Status();
     private double lastTap = 0, baitPauseUntil = 0, frameDt = 0.03;
+    // tap-timing check: the marker freezes where the game registered the tap
+    private double calTapT = -1;
+    private float calPred, calZoneL, calZoneR, calLastX = -1;
+    private int calDir, calStill, hits, misses;
     private double unknownSince = -1, lastStatus = 0, catchSince = -1, lastCatchTap = 0;
     private double lastKnownT = now();
     private int unknownTaps = 0, castsWithoutProgress = 0, frames = 0;
@@ -339,7 +343,41 @@ public class Bot implements Mode {
         if (n >= MAX_BAIT) msg("Luck maxed: " + n + "/" + MAX_BAIT + " bait active");
     }
 
+    /** After a tap, waits for the marker to freeze and compares where it stopped with the aim. */
+    private void checkTap(Bar bar) {
+        double t = now();
+        if (calTapT < 0) return;
+        if (t - calTapT > 1.2) { calTapT = -1; return; }
+        if (t - calTapT < 0.06) return;
+        float x = bar.marker;
+        calStill = calLastX >= 0 && Math.abs(x - calLastX) < 1.6f ? calStill + 1 : 0;
+        calLastX = x;
+        if (calStill < 2) return;
+        calTapT = -1;
+        boolean hit = x >= calZoneL - 2 && x <= calZoneR + 2;
+        if (hit) hits++; else misses++;
+        float err = (x - calPred) * calDir;                  // + = stopped later than aimed
+        double errMs = err / tracker.speed * 1000;
+        boolean nearEnd = x - Tracker.markerMin < 15 || Tracker.markerMax - x < 15;
+        String line = String.format(java.util.Locale.US,
+                "%s: zone %.0f-%.0f (%.0f wide) aimed %.0f stopped %.0f -> %+.0f px = %+.0f ms · speed %.0f · timing %d ms",
+                hit ? "HIT" : "MISS", calZoneL, calZoneR, calZoneR - calZoneL, calPred, x, err, errMs,
+                tracker.speed, Settings.tapLatencyMs);
+        Log.d("fish", line);
+        if (Settings.autoLatency && calDir != 0 && !nearEnd && Math.abs(errMs) < 200) {
+            int lat = (int) Math.round(Math.max(0, Math.min(250, Settings.tapLatencyMs + 0.5 * errMs)));
+            if (lat != Settings.tapLatencyMs) {
+                Log.d("fish", "tap timing " + Settings.tapLatencyMs + " -> " + lat + " ms");
+                Settings.tapLatencyMs = lat;
+            }
+        }
+        st.message = String.format(java.util.Locale.US, "%s (%+.0f ms) · %d hit / %d miss · timing %d ms",
+                hit ? "Hit" : "Miss", errMs, hits, misses, Settings.tapLatencyMs);
+        push(true);
+    }
+
     private void handleMinigame(Frame f, Bar bar) {
+        checkTap(bar);
         double t = now();
         if (t - lastTap < 0.45) return;
         double ft = f.timeNs / 1e9;
@@ -364,6 +402,13 @@ public class Bot implements Mode {
             lastTap = now();
             st.tapX = px;
             st.tapAtMs = System.currentTimeMillis();
+            calTapT = lastTap;
+            calPred = px;
+            calDir = dir;
+            calZoneL = tracker.zoneL;
+            calZoneR = tracker.zoneR;
+            calLastX = -1;
+            calStill = 0;
             msg(String.format("Tap -> zone %.0f-%.0f", tracker.zoneL, tracker.zoneR));
             tracker.reset();
         }

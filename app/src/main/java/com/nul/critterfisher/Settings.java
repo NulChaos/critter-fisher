@@ -7,6 +7,7 @@ import android.content.SharedPreferences;
 public class Settings {
     public static volatile int tapLatencyMs = 50;   // tap -> game reaction
     public static volatile int aimInsetPct = 22;    // % of zone kept clear on each side
+    public static volatile boolean autoLatency = true;   // learn tap timing from where the marker stops
     public static volatile boolean useBait = true;
     public static volatile int baitRecheckSec = 90;
     public static volatile boolean showMarkers = true;
@@ -42,6 +43,7 @@ public class Settings {
         SharedPreferences p = c.getSharedPreferences("cf", Context.MODE_PRIVATE);
         tapLatencyMs = p.getInt("lat", tapLatencyMs);
         aimInsetPct = p.getInt("inset", aimInsetPct);
+        autoLatency = p.getBoolean("autoLat", autoLatency);
         useBait = p.getBoolean("bait", useBait);
         baitRecheckSec = p.getInt("recheck", baitRecheckSec);
         showMarkers = p.getBoolean("markers", showMarkers);
@@ -78,7 +80,7 @@ public class Settings {
 
     public static void save(Context c) {
         c.getSharedPreferences("cf", Context.MODE_PRIVATE).edit()
-                .putInt("lat", tapLatencyMs).putInt("inset", aimInsetPct)
+                .putInt("lat", tapLatencyMs).putInt("inset", aimInsetPct).putBoolean("autoLat", autoLatency)
                 .putBoolean("bait", useBait).putInt("recheck", baitRecheckSec)
                 .putBoolean("markers", showMarkers).putInt("reel", reelTapMs)
                 .putInt("pbN", pinballLaunches).putInt("pbMs", pinballIntervalMs)
