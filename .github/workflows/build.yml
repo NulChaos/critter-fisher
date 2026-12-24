@@ -1,7 +1,7 @@
 name: Build APK
 on:
   push:
-    branches: [main]
+    branches: [main, 'claude/**']   # other branches: test + APK artifact, no release
   workflow_dispatch:
 permissions:
   contents: write
@@ -24,7 +24,7 @@ jobs:
           if [ -z "$KEYSTORE_B64" ]; then echo "KEYSTORE_B64 secret is missing"; exit 1; fi
           echo "$KEYSTORE_B64" | tr -d ' \n\r' | base64 -d > keystore.p12
       - name: Build
-        run: gradle assembleRelease -PversionCode=${{ github.run_number }} --stacktrace
+        run: gradle testReleaseUnitTest assembleRelease -PversionCode=${{ github.run_number }} --stacktrace
       - name: Rename
         run: cp app/build/outputs/apk/release/app-release.apk CritterFisher-${{ github.run_number }}.apk
       - uses: actions/upload-artifact@v4
@@ -32,6 +32,7 @@ jobs:
           name: CritterFisher-${{ github.run_number }}
           path: CritterFisher-${{ github.run_number }}.apk
       - uses: softprops/action-gh-release@v2
+        if: github.ref == 'refs/heads/main'
         with:
           tag_name: build-${{ github.run_number }}
           name: Build ${{ github.run_number }}

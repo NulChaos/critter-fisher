@@ -14,51 +14,48 @@ public class TapService extends AccessibilityService {
     @Override public void onInterrupt() { }
     @Override public void onDestroy() { release(); instance = null; super.onDestroy(); }
 
-    // ---- press-and-hold, as back-to-back presses: each segment presses where the last one
-    // ended, drags onto the new target and lifts just before the next segment starts.
-    // (Continued strokes kept getting cancelled by the system on Android 17.)
-    private static boolean holding;
-    private static float heldX, heldY;
-    private static long lastHoldEndNs;
+    // ---- press-and-hold, as separate presses back to back: each goes down right on the target
+    // and moves with it. (One continued stroke kept getting cancelled by the system on Android 17.)
+    private static GestureDescription current;      // the press that is down now
+    private static long busyUntilNs;
 
     private static final GestureResultCallback HOLD_CB = new GestureResultCallback() {
+        @Override public void onCompleted(GestureDescription g) { ended(g); }
         @Override public void onCancelled(GestureDescription g) {
-            Log.d("tap", "hold segment cancelled by the system (a real touch or another gesture)");
+            ended(g);
+            Log.d("tap", "press cancelled by the system (a real touch or another gesture)");
         }
     };
 
-    /** Presses for segMs, dragging from where the previous segment ended to (x, y). */
-    public static synchronized boolean hold(float x, float y, long segMs) {
+    private static synchronized void ended(GestureDescription g) { if (g == current) current = null; }
+
+    /** Presses for ms, moving from (x0, y0) to (x1, y1). */
+    public static synchronized boolean hold(float x0, float y0, float x1, float y1, long ms) {
         TapService s = instance;
         if (s == null) return false;
         Path p = new Path();
-        boolean chain = holding && System.nanoTime() - lastHoldEndNs < 400_000_000L;
-        if (chain) { p.moveTo(heldX, heldY); p.lineTo(x, y); }
-        else p.moveTo(x, y);
-        boolean ok = s.dispatchGesture(new GestureDescription.Builder()
-                .addStroke(new GestureDescription.StrokeDescription(p, 0, Math.max(60, segMs))).build(), HOLD_CB, null);
-        if (ok) {
-            holding = true;
-            heldX = x;
-            heldY = y;
-            lastHoldEndNs = System.nanoTime() + Math.max(60, segMs) * 1_000_000L;
-        } else {
-            holding = false;
-            Log.d("tap", "hold dispatch refused");
-        }
+        p.moveTo(x0, y0);
+        if (Math.hypot(x1 - x0, y1 - y0) >= 2) p.lineTo(x1, y1);
+        ms = Math.max(60, ms);
+        GestureDescription g = new GestureDescription.Builder()
+                .addStroke(new GestureDescription.StrokeDescription(p, 0, ms)).build();
+        boolean ok = s.dispatchGesture(g, HOLD_CB, null);
+        current = ok ? g : null;
+        busyUntilNs = System.nanoTime() + (ms + 200) * 1_000_000L;   // in case no callback comes
+        if (!ok) Log.d("tap", "press refused");
         return ok;
     }
 
-    /** Stop holding: the current segment ends by itself within one segment. */
-    public static synchronized void release() { holding = false; }
+    public static synchronized boolean isBusy() { return current != null && System.nanoTime() < busyUntilNs; }
 
-    public static synchronized boolean isHolding() { return holding; }
+    /** Stop holding: the press that is down ends by itself. */
+    public static synchronized void release() { current = null; }
 
     /** Tap at absolute screen pixels. Returns false if the service is off. */
     public static boolean tap(float x, float y) {
         TapService s = instance;
         if (s == null) return false;
-        synchronized (TapService.class) { holding = false; }   // a new gesture cancels any hold
+        release();                                  // a new gesture cancels any hold
         Path p = new Path();
         p.moveTo(x, y);
         GestureDescription g = new GestureDescription.Builder()

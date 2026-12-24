@@ -27,7 +27,14 @@ public class ShamanDetector {
     public static final float THRESHOLD = 0.60f;          // "decent" match
     public static final float STRONG = 0.66f;             // one of these is enough
 
+    static final double[] FLASH_SCALES = {0.9, 1.0, 1.1};
+    /** Flash matches: everything else seen in an arena <= 0.52, a flashing Shaman mostly 0.57-0.73. */
+    static final float FLASH_MIN = 0.55f;
+
     private final Mat[][] templates;                      // [template][scale]
+    /** The Shaman's outline while it is being shot: it turns solid red, so its colours are useless. */
+    private final Mat[] flashTemplates;
+    private byte[] flashRow = new byte[0];
     private final Mat rgba = new Mat(), rgb = new Mat(), small = new Mat(), result = new Mat();
     public volatile float lastScore = 0;
     public volatile long lastMs = 0;
@@ -59,12 +66,42 @@ public class ShamanDetector {
                 templates[i][k] = s;
             }
         }
+        Bitmap b;
+        try (InputStream in = c.getAssets().open("shaman_flash.png")) { b = BitmapFactory.decodeStream(in); }
+        Mat t = new Mat();
+        Utils.bitmapToMat(b, t);
+        Imgproc.cvtColor(t, t, Imgproc.COLOR_RGBA2GRAY);
+        flashTemplates = new Mat[FLASH_SCALES.length * 2];
+        for (int k = 0; k < FLASH_SCALES.length; k++) {
+            Mat s = new Mat(), m = new Mat();
+            double f = WORK * FLASH_SCALES[k];
+            Imgproc.resize(t, s, new Size(t.cols() * f, t.rows() * f), 0, 0, Imgproc.INTER_AREA);
+            Core.flip(s, m, 1);                               // facing the other way
+            flashTemplates[k * 2] = s;
+            flashTemplates[k * 2 + 1] = m;
+        }
     }
 
     /** Best match score (0..1) for the Shaman in this frame's arena area. */
     public synchronized float score(Detect.Frame f) {
         long t0 = System.nanoTime();
         try { return scoreInner(f); } finally { lastMs = (System.nanoTime() - t0) / 1_000_000L; }
+    }
+
+    /** Brightness of the red hit-flash, black everywhere else, at the work scale. */
+    private Mat flashImage(Detect.Frame f, int w, int h) {
+        if (flashRow.length != f.w * f.h) flashRow = new byte[f.w * f.h];
+        for (int y = 0, i = 0; y < f.h; y++) {
+            for (int x = 0; x < f.w; x++, i++) {
+                int r = f.r(x, y), g = f.g(x, y), b = f.b(x, y);
+                flashRow[i] = g < 70 && b < 70 && r > g + 15 ? (byte) r : 0;
+            }
+        }
+        Mat full = new Mat(f.h, f.w, CvType.CV_8UC1), out = new Mat();
+        full.put(0, 0, flashRow);
+        Imgproc.resize(full, out, new Size(w, h), 0, 0, Imgproc.INTER_AREA);
+        full.release();
+        return out;
     }
 
     private float scoreInner(Detect.Frame f) {
@@ -92,6 +129,21 @@ public class ShamanDetector {
                     bx = (int) mm.maxLoc.x; by = (int) mm.maxLoc.y;
                 }
             }
+        }
+        if (best < THRESHOLD) {
+            Mat red = flashImage(f, small.cols(), small.rows());
+            Mat redArena = red.submat(new Rect(0, top, small.cols(), bottom - top));
+            for (Mat t : flashTemplates) {
+                Imgproc.matchTemplate(redArena, t, result, Imgproc.TM_CCOEFF_NORMED);
+                Core.MinMaxLocResult mm = Core.minMaxLoc(result);
+                // reported as a plain (not STRONG) match, so it takes two of them to count
+                if (mm.maxVal >= FLASH_MIN && best < THRESHOLD) {
+                    best = THRESHOLD;
+                    bx = (int) mm.maxLoc.x; by = (int) mm.maxLoc.y;
+                }
+            }
+            redArena.release();
+            red.release();
         }
         view.release();
         arena.release();

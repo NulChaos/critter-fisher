@@ -62,8 +62,20 @@ public class ShamanHunterMode implements Mode {
     }
 
     private boolean tap(float[] p) {
-        if (!host.tap(p)) { stop("Tap service is OFF - enable it in Accessibility settings"); return false; }
-        return true;
+        for (int i = 0; i < 5 && running; i++) {
+            if (host.tap(p)) return true;
+            if (!host.tapServiceOn()) break;
+            sleepMs(150);                      // Android turns a tap down now and then
+        }
+        if (running) stop(host.tapServiceOn() ? "Android keeps refusing taps - turn the tap service off and on again"
+                : "Tap service is OFF - enable it in Accessibility settings");
+        return false;
+    }
+
+    /** In an arena: by its buttons, or by the title while used power-ups are greyed out. */
+    private static boolean inArena(Frame f) {
+        return Detect.isZoboArena(f) || (Detect.zoboLobbyArena(f) < 0
+                && Detect.titleSimilarity(Detect.titleMask(f), Detect.VIENZOBO_TITLE) >= 0.80f);
     }
 
     /** Vienzobo check: lobby selection must be Vienzobo, and the title must match if readable. */
@@ -80,6 +92,7 @@ public class ShamanHunterMode implements Mode {
 
     @Override public void run() {
         double screenUnknownSince = -1;
+        int problems = 0;
         while (alive) {
             if (!running) {
                 st.phase = "paused";
@@ -107,10 +120,16 @@ public class ShamanHunterMode implements Mode {
                 waitForArena();
                 continue;
             }
-            if (Detect.isZoboArena(f)) {
+            if (inArena(f)) {
                 screenUnknownSince = -1;
                 String problem = arenaProblem(f);
-                if (problem != null) { stop(problem); continue; }
+                if (problem != null) {
+                    // an explosion over the title can spoil one look: only believe it if it lasts
+                    if (++problems >= 6) { problems = 0; stop(problem); }
+                    else LockSupport.parkNanos(200_000_000L);
+                    continue;
+                }
+                problems = 0;
                 handleRoom();
                 continue;
             }
@@ -126,7 +145,7 @@ public class ShamanHunterMode implements Mode {
         double end = now() + 8;
         while (alive && running && now() < end) {
             Frame f = host.next(150);
-            if (f != null && Detect.isZoboArena(f)) return;
+            if (f != null && inArena(f)) return;
             LockSupport.parkNanos(50_000_000L);
         }
     }
@@ -204,7 +223,7 @@ public class ShamanHunterMode implements Mode {
         for (int attempt = 0; attempt < 3 && running; attempt++) {
             Frame f = host.next(150);
             if (f != null && Detect.zoboLobbyArena(f) >= 0) return;
-            if (f != null && Detect.isZoboArena(f) || attempt > 0) {
+            if (f != null && inArena(f) || attempt > 0) {
                 if (!tap(Detect.P_ZOBO_EXIT)) return;
             }
             double end = now() + 3;

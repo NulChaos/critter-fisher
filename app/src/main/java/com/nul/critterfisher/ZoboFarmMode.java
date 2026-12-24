@@ -43,6 +43,7 @@ public class ZoboFarmMode implements Mode {
         int target = Settings.zoboShots;
         if (r && target > 0 && shots >= target) shots = 0;
         offSince = -1;
+        resumable = false;
         running = r;
         if (!r) letGo();
     }
@@ -94,17 +95,52 @@ public class ZoboFarmMode implements Mode {
         note(how, detail);
     }
 
+    // ---- which room we're in
+    private final ZoboTargeter targeter = new ZoboTargeter();
+    private boolean confirmed = false;             // this visit has been verified as Trozobo
+    private double mismatchSince = -1;
+    private int refused = 0;
+    /** Stopped only because the arena went away: start again by itself when it's back. */
+    public volatile boolean resumable = false;
+
+    /** Presses the current target and moves with it until the press ends, watching all the while. */
+    private boolean pressAndFollow(long ms) {
+        double t = now();
+        float[] from = targeter.aimAt(t + LAG, host::coveredByOverlay);
+        float[] to = targeter.aimAt(t + LAG + ms / 1000.0, host::coveredByOverlay);
+        if (!host.hold(from, to, ms)) return false;
+        lastTarget = from;
+        double end = t + ms / 1000.0;
+        // the next press goes out as soon as this one is really over: overlapping presses cancel
+        while (alive && running && (now() < end || (host.holdBusy() && now() < end + 0.2))) {
+            Frame f = host.next(15);
+            if (f != null) targeter.update(f, now(), host::coveredByOverlay);
+            // cut short by the system or a real touch: press again soon
+            if (!host.holdBusy() && now() > t + 0.1) break;
+        }
+        return true;
+    }
+
+    /** Screen capture + gesture start-up time: aim this far ahead of the last frame. */
+    private static final double LAG = 0.05;
+
     @Override public void run() {
         while (alive) {
             if (!running) {
                 note("paused", "");
                 st.phase = "paused";
+                confirmed = false;
+                refused = 0;
+                arenaSeen = -1;
+                mismatchSince = -1;
+                targeter.reset();
                 push(false);
                 LockSupport.parkNanos(150_000_000L);
                 continue;
             }
             Frame f = host.next(100);
             if (f == null) { note("no frame", "(screen capture not delivering)"); LockSupport.parkNanos(50_000_000L); continue; }
+            double t = now();
 
             int lobby = Detect.zoboLobbyArena(f);
             if (lobby >= 0) lobbyArena = lobby;
@@ -112,30 +148,42 @@ public class ZoboFarmMode implements Mode {
             boolean[] title = Detect.titleMask(f);
             boolean titleVisible = Detect.titleReadable(title);
             float sim = titleVisible ? Detect.titleSimilarity(title, Detect.TROZOBO_TITLE) : 1f;
+            float vien = titleVisible ? Detect.titleSimilarity(title, Detect.VIENZOBO_TITLE) : 0f;
             float[] btn = Detect.zoboButtonScores(f);
             boolean buttons = Detect.isZoboArena(f);
+            boolean titleSure = titleVisible && sim >= 0.80f && sim > vien;
             String why = String.format(java.util.Locale.US, "[flame %.2f ring %.2f title %s %.2f lobby %d/%d]",
                     btn[0], btn[1], titleVisible ? "seen" : "hidden", sim, lobby, lobbyArena);
-            // In the arena if the Enrage/Lock On buttons are there OR the Trozobo title is
-            // (Zobos, stars and pop-ups walking over the buttons used to read as "left")
-            if (lobby < 0 && (buttons || (titleVisible && sim >= 0.80f))) {
+
+            // A different room can only be reached through the lobby, or after the arena was
+            // gone for a while: then everything has to be verified again.
+            if (lobby >= 0 || (arenaSeen >= 0 && t - arenaSeen > 1.0)) confirmed = false;
+            // Once verified, one of the two buttons is enough (a power-up on cooldown changes colour)
+            boolean oneButton = confirmed && !Detect.isGoldrushMap(f)
+                    && ((btn[0] > 0.12f && btn[0] < 0.6f) || (btn[1] > 0.15f && btn[1] < 0.6f));
+
+            if (lobby < 0 && (buttons || titleSure || oneButton)) {
                 offSince = -1;
-                arenaSeen = now();
-                // Lobby not seen (app started inside the arena): a clearly readable Trozobo
-                // title is enough on its own. Vienzobo's title scores ~0.5 against it; Trozobo 0.84-1.0.
-                boolean titleSure = titleVisible && sim >= 0.80f;
-                if (lobbyArena < 0 && !titleSure) {
+                arenaSeen = t;
+                boolean mismatch = titleVisible && sim < 0.75f;
+                if (!mismatch) mismatchSince = -1;
+                else if (mismatchSince < 0) mismatchSince = t;
+
+                if (titleSure || (!mismatch && lobbyArena == 0)) confirmed = true;
+                // an explosion or the panel over the title can spoil it for a moment
+                else if (mismatch && (t - mismatchSince > 1.5 || vien > 0.8f)) confirmed = false;
+
+                if (!confirmed) {
+                    // Never shoots here, but keeps looking: a real Trozobo title clears it up.
                     letGo();
-                    note("can't confirm Trozobo", why);
-                    st.phase = "can't confirm Trozobo";
-                    st.message = "Move the panel off the arena title (top of the screen), or re-enter from the Zobo menu.";
+                    boolean other = vien > 0.8f || (lobbyArena > 0 && !titleVisible) || mismatch;
+                    note(other ? "not Trozobo - holding fire" : "can't confirm Trozobo", why);
+                    st.phase = other ? "not Trozobo - holding fire" : "can't confirm Trozobo";
+                    st.message = other
+                            ? "Farming only runs in Trozobo (1x). If this IS Trozobo, move the panel off the arena title."
+                            : "Move the panel off the arena title (top of the screen), or re-enter from the Zobo menu.";
                     push(false);
-                    LockSupport.parkNanos(300_000_000L);
-                    continue;
-                }
-                if ((lobbyArena >= 0 && lobbyArena != 0 && !titleSure) || sim < 0.75f) {
-                    note("not Trozobo - stopped", why);
-                    stop("Not Trozobo Arena - power-up farming only runs in the 1x room.");
+                    LockSupport.parkNanos(200_000_000L);
                     continue;
                 }
                 int target = Settings.zoboShots;
@@ -144,51 +192,56 @@ public class ZoboFarmMode implements Mode {
                     stop("Done - " + shots + " shots fired");
                     continue;
                 }
-                float[] t = Detect.zoboTarget(f, host::coveredByOverlay);
-                String tgt = String.format(java.util.Locale.US, "[darkest spot %.2f, needs 0.15]", Detect.lastTargetDark);
-                if (t == null) {
+                boolean found = targeter.update(f, t, host::coveredByOverlay);
+                String tgt = String.format(java.util.Locale.US, "[darkest spot %.2f, needs %.2f]",
+                        targeter.bestDark, ZoboTargeter.MIN_DARK);
+                if (!found) {
                     letGo();
                     note("no Zobo found", tgt + " " + why);
                     st.phase = "waiting for Zobos";
                     push(false);
-                    LockSupport.parkNanos(150_000_000L);
+                    LockSupport.parkNanos(30_000_000L);
                     continue;
                 }
+                st.message = "";
                 if (Settings.zoboHold) {
-                    // hold to fire: keep the finger down and slide it onto the darkest Zobo
-                    long seg = Math.max(250, Settings.zoboIntervalMs);
-                    if (!host.hold(t, Math.max(100, seg - 30))) {   // ends just before the next segment: no overlap
-                        note("hold rejected", "(tap service off or gesture refused)");
-                        stop("Tap service is OFF - enable it in Accessibility settings");
-                        continue;
-                    }
-                    if (holdSince < 0) holdSince = now();
-                    fired(t, "firing (hold)", tgt);
-                    double secs = heldSec + now() - holdSince;
+                    if (!pressAndFollow(Math.max(120, Settings.zoboAimMs))) { onRefused(); continue; }
+                    refused = 0;
+                    if (holdSince < 0) holdSince = t;
+                    fired(lastTarget, "firing (hold)", tgt + String.format(java.util.Locale.US,
+                            " at %.0f,%.0f moving %.0f,%.0f/s", targeter.x, targeter.y, targeter.vx, targeter.vy));
                     st.phase = titleVisible ? "firing (holding)" : "firing (holding, title hidden by panel)";
-                    st.bait = String.format(java.util.Locale.US, "held %.0fs (1 coin per shot)", secs);
+                    st.bait = String.format(java.util.Locale.US, "held %.0fs (1 coin per shot)", heldSec + now() - holdSince);
                     push(false);
-                    sleepMs(seg);
                     continue;
                 }
-                if (!host.tap(t)) { note("tap rejected", ""); stop("Tap service is OFF - enable it in Accessibility settings"); continue; }
+                float[] aim = targeter.aimAt(t + LAG, host::coveredByOverlay);
+                if (!host.tap(aim)) { onRefused(); continue; }
+                refused = 0;
                 shots++;
-                fired(t, "firing (taps)", tgt);
+                fired(aim, "firing (taps)", tgt);
                 st.phase = titleVisible ? "farming" : "farming (title hidden by panel)";
                 st.bait = target > 0 ? String.format("shots %d / %d (1 coin each)", shots, target)
                         : "shots " + shots + " (no limit)";
                 push(false);
-                sleepMs((long) (Settings.zoboIntervalMs * (0.85 + 0.3 * rnd.nextDouble())));
-            } else if (lobby < 0 && lastTarget != null && arenaSeen > 0 && now() - arenaSeen < 3
+                // keep watching between taps so the next one can lead the Zobo
+                double until = t + Settings.zoboIntervalMs / 1000.0 * (0.85 + 0.3 * rnd.nextDouble());
+                while (alive && running && now() < until) {
+                    Frame g = host.next(20);
+                    if (g != null) targeter.update(g, now(), host::coveredByOverlay);
+                    else LockSupport.parkNanos(10_000_000L);
+                }
+            } else if (lobby < 0 && lastTarget != null && arenaSeen > 0 && t - arenaSeen < 1.0 && confirmed
                     && Detect.screenOf(f) == Detect.Screen.OTHER) {
                 // arena briefly unrecognisable (effects over the buttons): keep firing where we were
                 note("arena unclear - grace", why);
-                if (Settings.zoboHold) host.hold(lastTarget, 170);
+                if (Settings.zoboHold) host.hold(lastTarget, lastTarget, 170);
                 else host.tap(lastTarget);
                 lastFire = now();
                 sleepMs(250);
             } else {
                 letGo();
+                targeter.reset();
                 note(lobby >= 0 ? "in lobby" : "arena not recognised", why);
                 st.phase = lobby >= 0 ? "in lobby" : "waiting for the arena";
                 // in the lobby: wait for Start Now. Elsewhere: give pop-ups/animations 20 s
@@ -196,11 +249,25 @@ public class ZoboFarmMode implements Mode {
                     offSince = -1;
                     st.message = lobby == 0 ? "Trozobo selected - press Start Now"
                             : "Select Trozobo Arena (1x) - farming only runs there";
-                } else if (offSince < 0) offSince = now();
-                else if (now() - offSince > 20) stop("Left the arena - paused");
+                } else if (offSince < 0) offSince = t;
+                else if (t - offSince > 20) {
+                    stop("Left the arena - paused");
+                    resumable = true;
+                }
                 push(false);
                 LockSupport.parkNanos(150_000_000L);
             }
         }
+    }
+
+    /** Android turns a gesture down now and then; only give up if it keeps happening. */
+    private void onRefused() {
+        if (!running) return;
+        refused++;
+        letGo();
+        note("press refused", "(#" + refused + ", tap service " + (host.tapServiceOn() ? "on" : "OFF") + ")");
+        if (!host.tapServiceOn()) stop("Tap service is OFF - enable it in Accessibility settings");
+        else if (refused >= 15) stop("Android keeps refusing taps - turn the tap service off and on again");
+        else sleepMs(120);
     }
 }

@@ -67,11 +67,10 @@ public class Detect {
         public float marker, zoneL, zoneR;
     }
 
-    public static Bar findBar(Frame f) {
-        float k = REF_W / f.w;
+    /** Centre of the red bobber marker on the timing bar (reference x), or -1 if it isn't there. */
+    public static float findMarker(Frame f) {
         int bx0 = f.sx(BAR_X0 - 30), bx1 = f.sx(BAR_X1 + 30);
         int y0 = f.sy(MARKER_Y0), y1 = f.sy(MARKER_Y1);
-        // red bobber marker: median x of red pixels
         int[] hist = new int[bx1 - bx0 + 1];
         int count = 0;
         for (int y = y0; y < y1; y++) {
@@ -83,13 +82,26 @@ public class Detect {
             }
         }
         int minRed = Math.max(6, (int) (20 * (f.w / 1189f) * (f.w / 1189f)));
-        if (count < minRed) return null;
+        if (count < minRed) return -1;
         int half = count / 2, acc = 0, medX = 0;
         for (int i = 0; i < hist.length; i++) {
             acc += hist[i];
             if (acc > half) { medX = i; break; }
         }
-        float marker = (medX + bx0) * k;
+        // the median ignores stray red pixels; averaging around it gives sub-pixel precision
+        int rad = f.sx(24);
+        double sum = 0, n = 0;
+        for (int i = Math.max(0, medX - rad); i <= Math.min(hist.length - 1, medX + rad); i++) {
+            sum += (double) hist[i] * i;
+            n += hist[i];
+        }
+        return (float) (sum / n + bx0) * REF_W / f.w;
+    }
+
+    public static Bar findBar(Frame f) {
+        float k = REF_W / f.w;
+        float marker = findMarker(f);
+        if (marker < 0) return null;
         // yellow zone along the bar row, ignoring columns hidden by the marker
         int yy = f.sy(BAR_Y);
         float zl = Float.MAX_VALUE, zr = -1;
@@ -330,42 +342,8 @@ public class Detect {
                 || titleSimilarity(titleMask(f), TROZOBO_TITLE) > 0.75f);
     }
 
-    /** Finds the best Zobo to shoot (densest dark outlines) inside the arena, avoiding pedestals. */
+    /** True for a reference-space point that must be left alone (e.g. under the app's panel). */
     public interface Skip { boolean skip(float refX, float refY); }
-
-    public static float[] zoboTarget(Frame f) { return zoboTarget(f, null); }
-
-    /** Darkest Zobo-sized spot in the play area, skipping cells under the app's panel. */
-    public static float[] zoboTarget(Frame f, Skip skipCell) {
-        final int cell = 46;
-        float best = 0;
-        float[] at = null;
-        for (int gy = 600; gy + cell <= 1420; gy += cell) {
-            for (int gx = 70; gx + cell <= 860; gx += cell) {
-                float cx = gx + cell / 2f, cy = gy + cell / 2f;
-                if (cx < 165 && cy > 830 && cy < 1130) continue;        // left player's pedestal
-                if (cx > 760 && cy > 840 && cy < 1130) continue;        // right player's pedestal
-                if (cx > 235 && cx < 705 && cy > 1285) continue;        // your own pedestal
-                if (skipCell != null && (skipCell.skip(gx, gy) || skipCell.skip(gx + cell, gy)
-                        || skipCell.skip(gx, gy + cell) || skipCell.skip(gx + cell, gy + cell))) continue;
-                int x0 = f.sx(gx), x1 = f.sx(gx + cell), y0 = f.sy(gy), y1 = f.sy(gy + cell);
-                int n = 0, dark = 0;
-                for (int y = y0; y < y1; y += 2) {
-                    for (int x = x0; x < x1; x += 2) {
-                        n++;
-                        if (f.r(x, y) < 75 && f.g(x, y) < 75 && f.b(x, y) < 75) dark++;
-                    }
-                }
-                float d = n == 0 ? 0 : dark / (float) n;
-                if (d > best) { best = d; at = new float[]{cx, cy}; }
-            }
-        }
-        lastTargetDark = best;
-        return best >= 0.15f ? at : null;
-    }
-
-    /** Darkness of the best spot zoboTarget found last time (needs >= 0.15) - for the log. */
-    public static volatile float lastTargetDark;
 
     /**
      * Zobo Shooter lobby: returns the selected arena (0 = Trozobo, 7 = Vienzobo) from the

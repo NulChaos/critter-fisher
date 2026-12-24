@@ -94,7 +94,7 @@ public class BotService extends Service implements Bot.Host {
      * Which modes are switched on: fishing, pinball, goldrush, zobo farm, shaman hunt, treasure.
      * Disabled modes stay in the code - flip a flag to bring one back.
      */
-    static final boolean[] MODE_ENABLED = {true, false, false, true, false, true};
+    static final boolean[] MODE_ENABLED = {true, false, false, true, true, true};
 
     private static int modeFor(Detect.Screen s) {
         int m = modeForRaw(s);
@@ -130,7 +130,19 @@ public class BotService extends Service implements Bot.Host {
                 if (s == manualOverrideScreen) return;          // user picked a mode here
                 manualOverrideScreen = null;
             }
+            // a pop-up over the contest can look like another screen for a moment
+            if (current == bot && bot.isRunning() && bot.status().state != Detect.State.UNKNOWN
+                    && s != Detect.Screen.FISHING) return;
             int want = modeFor(s);
+            if (want == 3 && current == zobo && !zobo.isRunning() && zobo.resumable && Settings.zoboAutoStart
+                    && TapService.instance != null) {
+                startSession();                                // back in the Zobo Shooter: carry on
+                zobo.setRunning(true);
+                shown.running = true;
+                shown.message = "Back in the Zobo Shooter - farming again";
+                refreshUi();
+                return;
+            }
             if (want < 0 || want == currentIndex()) return;
             boolean wasRunning = current.isRunning();
             selectMode(want);
@@ -266,20 +278,19 @@ public class BotService extends Service implements Bot.Host {
         buildOverlay();
         active = true;
         bot = new Bot(this);
-        botThread = new Thread(bot, "bot");
+        botThread = guarded(bot, "bot");
         // normal priority: a max-priority thread can starve the system UI on some phones
         botThread.start();
         pinball = new PinballBot(this);
-        Thread pt = new Thread(pinball, "pinball");
-        pt.start();
+        guarded(pinball, "pinball").start();
         goldrush = new GoldrushMode(this);
-        new Thread(goldrush, "goldrush").start();
+        guarded(goldrush, "goldrush").start();
         zobo = new ZoboFarmMode(this);
-        new Thread(zobo, "zobo").start();
+        guarded(zobo, "zobo").start();
         shaman = new ShamanHunterMode(this);
-        new Thread(shaman, "shaman").start();
+        guarded(shaman, "shaman").start();
         treasure = new TreasureHuntMode(this);
-        new Thread(treasure, "treasure").start();
+        guarded(treasure, "treasure").start();
         modes = new Mode[]{bot, pinball, goldrush, zobo, shaman, treasure};
         selectMode(Settings.mode);
         applyMinimized();
@@ -289,6 +300,26 @@ public class BotService extends Service implements Bot.Host {
         main.postDelayed(autoSwitchCheck, 1500);
         startWatcher();
         return START_NOT_STICKY;
+    }
+
+    /** A bug in one mode pauses that mode and lands in the log, instead of taking the app down. */
+    private Thread guarded(Mode m, String name) {
+        return new Thread(() -> {
+            while (active) {
+                try {
+                    m.run();
+                    return;                                // killed normally
+                } catch (Throwable e) {
+                    if (!active) return;
+                    Log.d(name, "CRASH " + android.util.Log.getStackTraceString(e));
+                    m.setRunning(false);
+                    main.post(() -> {
+                        shown.message = m.name() + " hit an error and paused - please save the log";
+                        refreshUi();
+                    });
+                }
+            }
+        }, name);
     }
 
     private void startInForeground() {
@@ -326,7 +357,7 @@ public class BotService extends Service implements Bot.Host {
         try { if (boardView != null) wm.removeView(boardView); } catch (Exception ignored) { }
         if (vd != null) vd.release();
         if (projection != null) projection.stop();
-        if (reader != null) reader.close();
+        synchronized (this) { if (reader != null) reader.close(); }   // not while a frame is being copied
         if (capThread != null) capThread.quitSafely();
         Settings.save(this);
         super.onDestroy();
@@ -388,10 +419,15 @@ public class BotService extends Service implements Bot.Host {
         return x >= lp.x - m && x <= lp.x + pv.getWidth() + m && y >= lp.y - m && y <= lp.y + pv.getHeight() + m;
     }
 
-    @Override public boolean hold(float[] p, long segMs) {
-        if (coveredByOverlay(p[0], p[1])) { TapService.release(); return true; }
-        return TapService.hold(p[0] / Detect.REF_W * realW, p[1] / Detect.REF_H * realH, segMs);
+    @Override public boolean hold(float[] a, float[] b, long ms) {
+        if (coveredByOverlay(a[0], a[1])) return true;        // would press our own panel
+        if (coveredByOverlay(b[0], b[1])) b = a;
+        float kx = realW / Detect.REF_W, ky = realH / Detect.REF_H;
+        return TapService.hold(a[0] * kx, a[1] * ky, b[0] * kx, b[1] * ky, ms);
     }
+
+    @Override public boolean holdBusy() { return TapService.isBusy(); }
+    @Override public boolean tapServiceOn() { return TapService.instance != null; }
 
     @Override public void release() { TapService.release(); }
 
@@ -544,6 +580,8 @@ public class BotService extends Service implements Bot.Host {
         nm.notify(2, n);
     }
 
+    private int savedLatency = -1;
+
     private final Runnable limitCheck = new Runnable() {
         @Override public void run() {
             Mode m = current;
@@ -563,6 +601,10 @@ public class BotService extends Service implements Bot.Host {
                     onAutoStop(why);
                     refreshUi();
                 }
+            }
+            if (Settings.tapLatencyMs != savedLatency) {        // learned timing survives a crash
+                savedLatency = Settings.tapLatencyMs;
+                Settings.save(BotService.this);
             }
             refreshUi();     // keeps the session clock ticking
             main.postDelayed(this, 2000);
@@ -757,7 +799,8 @@ public class BotService extends Service implements Bot.Host {
         target = zoboSettings;
         addSlider("Shots per batch (0 = no limit)", "", 0, 5000, Settings.zoboShots,
                 v -> Settings.zoboShots = v);
-        addSlider("Time between shots", "ms", 250, 3000, Settings.zoboIntervalMs,
+        addSlider("Hold: re-aim every", "ms", 120, 800, Settings.zoboAimMs, v -> Settings.zoboAimMs = v);
+        addSlider("Tap mode: time between shots", "ms", 250, 3000, Settings.zoboIntervalMs,
                 v -> Settings.zoboIntervalMs = v);
         addCheck("Start shooting as soon as I enter Trozobo", Settings.zoboAutoStart,
                 v -> Settings.zoboAutoStart = v);
@@ -767,8 +810,8 @@ public class BotService extends Service implements Bot.Host {
         });
         zoboSettings.addView(text("Farms Lock On / Enrage in Trozobo Arena only (1 coin per shot). "
                 + "It checks the arena title (and the menu selection when it saw it) and "
-                + "refuses to shoot anywhere else. Hold to fire: the time slider is how often it "
-                + "re-aims, and the shot limit only applies to tap mode.",
+                + "holds fire anywhere else. The shot limit only applies to tap mode. "
+                + "If the hold fires too slowly, raise \"re-aim every\"; if shots trail behind the Zobos, lower it.",
                 11, 0xFF8FA0BD));
 
         target = shamanSettings;

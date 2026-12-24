@@ -206,7 +206,11 @@ public class TreasureSolver {
         }
     }
 
-    /** Approximate: random layouts that first cover the revealed pieces, then place the rest. */
+    /**
+     * Approximate: random layouts that first cover the revealed pieces, then place the rest.
+     * Building layouts step by step reaches crowded ones more easily than roomy ones, so each is
+     * weighted by the number of choices it was picked from - without that the odds are skewed.
+     */
     static long monteCarlo(long[][] pl, double[][] wt, int[] cnt, long items, double[] cover,
                            double[] totalOut, long deadline) {
         Random rnd = new Random(1234);
@@ -221,6 +225,7 @@ public class TreasureSolver {
             long used = 0;
             boolean[] placed = new boolean[nItems];
             boolean ok = true;
+            double iw = 1;
             // 1) cover revealed pieces, choosing placements in proportion to their weight
             long need = items;
             while (need != 0) {
@@ -241,6 +246,7 @@ public class TreasureSolver {
                     }
                 }
                 if (opts.isEmpty() || sum <= 0) { ok = false; break; }
+                iw *= sum;
                 double pick = rnd.nextDouble() * sum;
                 int c = 0;
                 while (c < opts.size() - 1 && (pick -= ow.get(c)) > 0) c++;
@@ -252,18 +258,19 @@ public class TreasureSolver {
             for (int it = 0; it < nItems && ok; it++) {
                 if (placed[it]) continue;
                 long[] p = pl[groupOf[it]];
+                int free = 0;
+                for (long m : p) if ((m & used) == 0) free++;
+                if (free == 0) { ok = false; break; }
+                iw *= free;
+                int pick = rnd.nextInt(free);
                 long choice = 0;
-                for (int tries = 0; tries < 40 && p.length > 0; tries++) {
-                    long m = p[rnd.nextInt(p.length)];
-                    if ((m & used) == 0) { choice = m; break; }
-                }
-                if (choice == 0) { ok = false; break; }
+                for (long m : p) if ((m & used) == 0 && pick-- == 0) { choice = m; break; }
                 used |= choice;
             }
             if (!ok) continue;
             accepted++;
-            total += 1;
-            for (long m = used; m != 0; m &= m - 1) cover[Long.numberOfTrailingZeros(m)] += 1;
+            total += iw;
+            for (long m = used; m != 0; m &= m - 1) cover[Long.numberOfTrailingZeros(m)] += iw;
         }
         totalOut[0] = total;
         return accepted;
