@@ -62,6 +62,10 @@ public class ShamanHunterMode implements Mode {
     }
 
     private boolean tap(float[] p) {
+        if (host.coveredByOverlay(p[0], p[1])) {
+            stop("The panel is covering a button - drag it away, then press ▶");
+            return false;
+        }
         for (int i = 0; i < 5 && running; i++) {
             if (host.tap(p)) return true;
             if (!host.tapServiceOn()) break;
@@ -114,10 +118,7 @@ public class ShamanHunterMode implements Mode {
                 if (Settings.shamanMaxRooms > 0 && hops >= Settings.shamanMaxRooms) {
                     stop("Checked " + hops + " rooms - room limit reached"); continue;
                 }
-                phase("joining a room");
-                if (!tap(Detect.P_ZOBO_START)) continue;
-                hops++;
-                waitForArena();
+                joinRoom();
                 continue;
             }
             if (inArena(f)) {
@@ -141,19 +142,36 @@ public class ShamanHunterMode implements Mode {
         }
     }
 
-    private void waitForArena() {
-        double end = now() + 8;
-        while (alive && running && now() < end) {
-            Frame f = host.next(150);
-            if (f != null && inArena(f)) return;
-            LockSupport.parkNanos(50_000_000L);
+    /** Time between presses of the same button when the game didn't react to the last one. */
+    private static final double RETRY_SEC = 0.5;
+    private double joinSec = 0;
+
+    /** Presses Start Now until the menu goes away (it ignores taps while it slides in), then waits. */
+    private void joinRoom() {
+        phase("joining a room");
+        double start = now(), lastTap = start - RETRY_SEC + 0.12;    // a moment for the menu to settle
+        boolean pressed = false;
+        while (alive && running && now() - start < 10) {
+            Frame f = host.next(60);
+            if (f == null) continue;
+            int lobby = Detect.zoboLobbyArena(f);
+            if (lobby >= 0 && lobby != 7) return;                    // selection moved: main loop decides
+            if (lobby == 7) {
+                if (now() - lastTap < RETRY_SEC) continue;
+                if (!tap(Detect.P_ZOBO_START)) return;
+                lastTap = now();
+                pressed = true;
+            } else if (inArena(f)) break;
         }
+        if (pressed) hops++;
+        joinSec = now() - start;
     }
 
     /** In an arena: scan for a Shaman; finder mode stops and alerts, auto-fight fights it. */
     private void handleRoom() {
         phase("scanning for Shaman");
-        double scanEnd = now() + Settings.shamanScanMs / 1000.0;
+        double scanStart = now();
+        double scanEnd = scanStart + Settings.shamanScanMs / 1000.0;
         int hits = 0, checks = 0;
         boolean strong = false;
         float bestScore = 0;
@@ -170,7 +188,10 @@ public class ShamanHunterMode implements Mode {
             if (strong || hits >= 2) break;
         }
         if (!running) return;
+        double scanSec = now() - scanStart;
         st.message = String.format("room %d: best Shaman match %.2f over %d checks", hops, bestScore, checks);
+        Log.d("shaman", String.format(java.util.Locale.US, "room %d: join %.1fs, looked %.1fs (%d checks, %.0f ms each), best %.2f",
+                hops, joinSec, scanSec, checks, scanSec * 1000 / Math.max(1, checks), bestScore));
         boolean found = strong || hits >= 2;
         if (!found && bestScore >= 0.50f) host.saveFrame("near-miss");   // evidence for tuning
         if (found) {
@@ -217,21 +238,22 @@ public class ShamanHunterMode implements Mode {
         }
     }
 
+    /** Presses the X until the room is gone, and returns as soon as the menu shows. */
     private void leaveRoom() {
         if (!running) return;
         phase("leaving room");
-        for (int attempt = 0; attempt < 3 && running; attempt++) {
-            Frame f = host.next(150);
-            if (f != null && Detect.zoboLobbyArena(f) >= 0) return;
-            if (f != null && inArena(f) || attempt > 0) {
+        double start = now(), lastTap = -1, seen = -1;
+        while (alive && running && now() - start < 10) {
+            Frame f = host.next(60);
+            if (f == null) continue;
+            if (Detect.zoboLobbyArena(f) >= 0) return;
+            // The X sits where the menu's Start Now is: only press it while the room is on screen
+            if (inArena(f)) {
+                seen = now();
+                if (lastTap >= 0 && now() - lastTap < RETRY_SEC + 0.2) continue;
                 if (!tap(Detect.P_ZOBO_EXIT)) return;
-            }
-            double end = now() + 3;
-            while (alive && running && now() < end) {
-                Frame g = host.next(150);
-                if (g != null && Detect.zoboLobbyArena(g) >= 0) return;
-                LockSupport.parkNanos(60_000_000L);
-            }
+                lastTap = now();
+            } else if (seen >= 0 && now() - seen > 3) return;        // some other screen: main loop decides
         }
     }
 }

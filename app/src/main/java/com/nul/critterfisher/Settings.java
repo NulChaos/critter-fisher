@@ -28,7 +28,7 @@ public class Settings {
     public static volatile boolean zoboAutoStart = true, zoboHold = true, showLog = false;
     public static volatile int shamanHunts = 3;           // 0 = no limit
     public static volatile int shamanMaxRooms = 150;      // 0 = no limit
-    public static volatile int shamanScanMs = 4000;
+    public static volatile int shamanScanMs = 2500;
     public static volatile int shamanReuseSec = 21;
     public static volatile int shamanMaxFightSec = 60;
     /** Off = finder only: stop and alert when a Shaman is found, you fight it. */
@@ -67,7 +67,7 @@ public class Settings {
         showLog = p.getBoolean("showLog", showLog);
         shamanHunts = p.getInt("shN", shamanHunts);
         shamanMaxRooms = p.getInt("shRooms", shamanMaxRooms);
-        shamanScanMs = p.getInt("shScan", shamanScanMs);
+        shamanScanMs = p.getInt("shScan2", shamanScanMs);
         shamanReuseSec = p.getInt("shReuse", shamanReuseSec);
         shamanMaxFightSec = p.getInt("shFight", shamanMaxFightSec);
         shamanAutoFight = p.getBoolean("shAuto", shamanAutoFight);
@@ -92,7 +92,7 @@ public class Settings {
                 .putBoolean("mini", minimized).putBoolean("autoSw", autoSwitch)
                 .putBoolean("autoSt", autoStart).putBoolean("single", shareSingleApp).putInt("zN", zoboShots)
                 .putInt("zMs", zoboIntervalMs).putInt("zAim", zoboAimMs).putBoolean("zAuto", zoboAutoStart).putBoolean("zHold", zoboHold).putBoolean("showLog", showLog).putInt("shN", shamanHunts)
-                .putInt("shRooms", shamanMaxRooms).putInt("shScan", shamanScanMs)
+                .putInt("shRooms", shamanMaxRooms).putInt("shScan2", shamanScanMs)
                 .putInt("shReuse", shamanReuseSec).putInt("shFight", shamanMaxFightSec)
                 .putBoolean("shAuto", shamanAutoFight).putInt("calcCur", calcCurrency)
                 .putInt("calcN", calcTarget).putInt("thStage", thStage).putInt("thSet", thSet)
