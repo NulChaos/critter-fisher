@@ -242,9 +242,11 @@ public class ShamanHunterMode implements Mode {
                 boolean onTarget = false;
                 if (ring != null && ring[0] >= RING_MIN) {
                     double moved = Math.hypot(ring[1] - ringX, ring[2] - ringY);
-                    boolean follows = !jumped && ringSeen >= 0 && t - ringSeen < 1.5 && moved < 110;
+                    // a Zobo walks ~50 px/s; the crosshair moving faster has changed target
+                    double walk = 45 * (t - ringSeen);
+                    boolean follows = !jumped && ringSeen >= 0 && t - ringSeen < 1.5 && moved < 35 + walk;
                     // on to another Zobo - but only if it was really being followed, not one false match
-                    boolean hop = followed >= 2 && ring[0] >= RING_SURE && moved > 200;
+                    boolean hop = followed >= 2 && ring[0] >= RING_SURE && moved > 60 + walk;
                     if (follows || face || (t - shamanSeen < 2.2 && !hop && !jumped)) {
                         followed = follows ? followed + 1 : 0;
                         onTarget = true;
