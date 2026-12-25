@@ -236,18 +236,20 @@ public class ShamanHunterMode implements Mode {
             Frame f = host.next(150);
             if (f != null) {
                 if (Detect.zoboLobbyArena(f) >= 0) return;          // we got kicked to the lobby
+                boolean face = host.shamanScore(f) >= ShamanDetector.THRESHOLD;
                 float[] ring = host.lockOnCrosshair(f);
                 boolean onTarget = false;
                 if (ring != null && ring[0] >= RING_MIN) {
                     double moved = Math.hypot(ring[1] - ringX, ring[2] - ringY);
                     boolean follows = !jumped && ringSeen >= 0 && t - ringSeen < 1.5 && moved < 110;
-                    if (follows || t - shamanSeen < 2.2) {             // face just seen: that's its crosshair
+                    boolean hop = ringSeen >= 0 && ring[0] >= RING_SURE && moved > 200;   // on to another Zobo
+                    if (follows || face || (t - shamanSeen < 2.2 && !hop && !jumped)) {
                         onTarget = true;
                         jumped = false;
                         ringSeen = t; ringX = ring[1]; ringY = ring[2];
-                    } else if (ringSeen >= 0 && ring[0] >= RING_SURE && moved > 200) jumped = true;
+                    } else if (hop) jumped = true;
                 }
-                if (host.shamanScore(f) >= ShamanDetector.THRESHOLD) {
+                if (face) {
                     shamanSeen = t;
                     goneSince = -1;
                     jumped = false;
