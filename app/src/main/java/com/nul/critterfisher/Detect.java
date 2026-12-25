@@ -256,8 +256,34 @@ public class Detect {
     /** White-text mask of the arena title, pooled to a coarse grid (TITLE_R x TITLE_C). */
     static final int TITLE_R = 6, TITLE_C = 36;
 
+    /** How much higher the title can sit on screens without a camera cutout (reference units). */
+    static final int TITLE_MAX_UP = 100;
+
+    /**
+     * The arena title's mask, wherever it sits: phones with a camera cutout push it down, other
+     * screens (emulators too) show it higher. Falls back to the cutout position if neither
+     * known title is found.
+     */
     public static boolean[] titleMask(Frame f) {
-        int x0 = f.sx(160), x1 = f.sx(490), y0 = f.sy(110), y1 = f.sy(162);
+        boolean[] usual = titleMaskAt(f, 0);
+        if (knownTitle(usual) >= 0.80f) return usual;
+        boolean[] best = usual;
+        float bestSim = 0.75f;                 // anything less isn't one of the titles
+        int step = Math.max(1, Math.round(REF_H / f.h));
+        for (int up = step; up <= TITLE_MAX_UP; up += step) {
+            boolean[] m = titleMaskAt(f, up);
+            float s = knownTitle(m);
+            if (s > bestSim) { bestSim = s; best = m; }
+        }
+        return best;
+    }
+
+    private static float knownTitle(boolean[] m) {
+        return Math.max(titleSimilarity(m, TROZOBO_TITLE), titleSimilarity(m, VIENZOBO_TITLE));
+    }
+
+    private static boolean[] titleMaskAt(Frame f, int up) {
+        int x0 = f.sx(160), x1 = f.sx(490), y0 = f.sy(110 - up), y1 = f.sy(162 - up);
         boolean[] m = new boolean[TITLE_R * TITLE_C];
         for (int r = 0; r < TITLE_R; r++) {
             for (int c = 0; c < TITLE_C; c++) {

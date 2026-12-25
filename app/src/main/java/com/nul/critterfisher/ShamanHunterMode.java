@@ -234,7 +234,7 @@ public class ShamanHunterMode implements Mode {
                 else if (t - goneSince > 4) {                        // Shaman gone: killed or left
                     hunts++;
                     msg("Shaman down (or gone) after " + (int) (t - start) + "s - next room");
-                    sleepMs(1500);                                   // let reward effects play
+                    sleepMs(300);      // no longer: Lock On keeps spending 200 coins a shot
                     return;
                 }
             }
