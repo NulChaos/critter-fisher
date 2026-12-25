@@ -38,7 +38,7 @@ public class ShamanDetector {
     static final double[] FLASH_SCALES = {0.88, 1.0, 1.12};
     static final float FLASH_MIN = 0.70f, FLASH_STRONG = 0.76f;
 
-    private final Mat[] marker, sprite, flash;
+    private final Mat[] marker, sprite, flash, ring;
     private byte[] flashRow = new byte[0];
     private final Mat rgba = new Mat(), rgb = new Mat(), small = new Mat(), result = new Mat();
     public volatile float lastScore = 0;
@@ -60,6 +60,7 @@ public class ShamanDetector {
         marker = load(c, "shaman_portrait.png", Imgproc.COLOR_RGBA2RGB, WORK, MARKER_SCALES, false);
         sprite = load(c, "shaman_sprite.png", Imgproc.COLOR_RGBA2RGB, WORK, SPRITE_SCALES, true);
         flash = load(c, "shaman_flash_face.png", Imgproc.COLOR_RGBA2GRAY, FLASH_WORK, FLASH_SCALES, true);
+        ring = load(c, "lockon_ring.png", Imgproc.COLOR_RGBA2GRAY, RING_WORK, new double[]{1}, false);
     }
 
     /** The template at each scale, and mirrored as well if it can face both ways. */
@@ -127,6 +128,37 @@ public class ShamanDetector {
         }
         part.release();
         return top;
+    }
+
+    static final double RING_WORK = 0.375;
+    private byte[] ringRow = new byte[0];
+
+    /**
+     * The Lock On crosshair: {match score, x, y} of its centre at the 720-wide scale. It sits on the
+     * target's chest and hides the Shaman's face. On recorded fights 0.36-0.71, else <= 0.39.
+     */
+    public synchronized float[] crosshair(Detect.Frame f) {
+        int pad = f.w / 12, y0 = (int) (f.h * 0.1085), y1 = (int) (f.h * 0.93), w = f.w + 2 * pad, h = y1 - y0;
+        if (ringRow.length != w * h) ringRow = new byte[w * h];
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < f.w; x++) {
+                int r = f.r(x, y + y0), g = f.g(x, y + y0), b = f.b(x, y + y0);
+                ringRow[y * w + x + pad] = r > 235 && g > 215 && b > 185 && r - b >= 8 && r - b < 70
+                        ? (byte) 255 : 0;         // its cream colour; padded so half a ring still fits
+            }
+        }
+        double k = 720.0 / f.w * RING_WORK;
+        Mat full = new Mat(h, w, CvType.CV_8UC1), s = new Mat();
+        full.put(0, 0, ringRow);
+        Imgproc.resize(full, s, new Size((int) (w * k), (int) (h * k)), 0, 0, Imgproc.INTER_AREA);
+        full.release();
+        Imgproc.matchTemplate(s, ring[0], result, Imgproc.TM_CCOEFF_NORMED);
+        s.release();
+        Core.MinMaxLocResult mm = Core.minMaxLoc(result);
+        double toRef = 720.0 / f.w;
+        return new float[]{(float) mm.maxVal,
+                (float) ((mm.maxLoc.x + ring[0].cols() / 2.0) / RING_WORK - pad * toRef),
+                (float) ((mm.maxLoc.y + ring[0].rows() / 2.0) / RING_WORK + y0 * toRef)};
     }
 
     /** Quick look for the edge pointer only: a fraction of the time of a full score. */

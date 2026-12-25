@@ -30,6 +30,8 @@ public class Bot implements Mode {
         default float shamanScore(Frame f) { return Detect.bossPortrait(f) == 2 ? 1f : 0f; }
         /** Quick version of shamanScore: only the pointer at the screen edges. */
         default float shamanEdgeScore(Frame f) { return shamanScore(f); }
+        /** Lock On crosshair: {score, x, y}, or null if it can't be looked for. */
+        default float[] lockOnCrosshair(Frame f) { return null; }
     }
 
     /** Snapshot for the overlay. */

@@ -214,9 +214,16 @@ public class ShamanHunterMode implements Mode {
         leaveRoom(!found);
     }
 
+    private static final float RING_MIN = 0.36f, RING_SURE = 0.50f;
+
     private void fight() {
         msg("Shaman found! Using Lock On + Enrage");
         double start = now(), lastUse = -100, goneSince = -1;
+        // The crosshair covers the Shaman's face. While it stays on the same moving target the Shaman
+        // is alive; when that dies it vanishes, then jumps to another one.
+        double ringSeen = -1, shamanSeen = start;
+        float ringX = 0, ringY = 0;
+        boolean jumped = false;
         while (alive && running) {
             double t = now();
             if (t - lastUse > Settings.shamanReuseSec) {          // (re)activate power-ups
@@ -229,9 +236,24 @@ public class ShamanHunterMode implements Mode {
             Frame f = host.next(150);
             if (f != null) {
                 if (Detect.zoboLobbyArena(f) >= 0) return;          // we got kicked to the lobby
-                if (host.shamanScore(f) >= ShamanDetector.THRESHOLD) goneSince = -1;
+                float[] ring = host.lockOnCrosshair(f);
+                boolean onTarget = false;
+                if (ring != null && ring[0] >= RING_MIN) {
+                    double moved = Math.hypot(ring[1] - ringX, ring[2] - ringY);
+                    boolean follows = !jumped && ringSeen >= 0 && t - ringSeen < 1.5 && moved < 110;
+                    if (follows || t - shamanSeen < 2.2) {             // face just seen: that's its crosshair
+                        onTarget = true;
+                        jumped = false;
+                        ringSeen = t; ringX = ring[1]; ringY = ring[2];
+                    } else if (ringSeen >= 0 && ring[0] >= RING_SURE && moved > 200) jumped = true;
+                }
+                if (host.shamanScore(f) >= ShamanDetector.THRESHOLD) {
+                    shamanSeen = t;
+                    goneSince = -1;
+                    jumped = false;
+                } else if (onTarget) goneSince = -1;
                 else if (goneSince < 0) goneSince = t;
-                else if (t - goneSince > 4) {                        // Shaman gone: killed or left
+                else if (t - goneSince > (jumped ? 1.5 : ringSeen > shamanSeen ? 2.5 : 4)) {           // Shaman gone: killed or left
                     hunts++;
                     msg("Shaman down (or gone) after " + (int) (t - start) + "s - next room");
                     sleepMs(300);      // no longer: Lock On keeps spending 200 coins a shot

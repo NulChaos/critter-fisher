@@ -473,6 +473,11 @@ public class BotService extends Service implements Bot.Host {
         return d.score(f);
     }
 
+    @Override public float[] lockOnCrosshair(Detect.Frame f) {
+        ShamanDetector d = shamanDetector;
+        return d == null ? null : d.crosshair(f);
+    }
+
     @Override public float shamanEdgeScore(Detect.Frame f) {
         ShamanDetector d = shamanDetector;
         return d == null ? shamanScore(f) : d.edgeScore(f);
@@ -1048,6 +1053,8 @@ public class BotService extends Service implements Bot.Host {
             if (shown.running) sessionEndMs = 0;
             else if (sessionEndMs == 0) sessionEndMs = System.currentTimeMillis();
             long secs = ((sessionEndMs > 0 ? sessionEndMs : System.currentTimeMillis()) - sessionStartMs) / 1000;
+            // a mode that reached its limit starts counting from 0 again
+            if (shown.catches < sessionStartCount) sessionStartCount = 0;
             int done = shown.catches - sessionStartCount;
             double perHour = secs > 30 ? done * 3600.0 / secs : 0;
             session = String.format("\n⏱ %d:%02d:%02d · this run %d (%.0f/h)",
