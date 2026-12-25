@@ -134,7 +134,7 @@ public class ShamanHunterMode implements Mode {
                     continue;
                 }
                 problems = 0;
-                if (foundHere) leaveRoom();
+                if (foundHere) leaveRoom(false);
                 else handleRoom();
                 continue;
             }
@@ -178,13 +178,16 @@ public class ShamanHunterMode implements Mode {
         double scanEnd = scanStart + Settings.shamanScanMs / 1000.0;
         int hits = 0, checks = 0;
         boolean strong = false;
-        float bestScore = 0;
-        // look for the full scan time AND at least 5 checks (slow phones get extra time)
-        while (alive && running && (now() < scanEnd || checks < 5) && now() < scanEnd + 6) {
+        float bestScore = 0, last = 0;
+        // look for the full scan time AND at least 5 checks (slow phones get extra time), and a
+        // little longer while something half matches: the pointer grows into view
+        while (alive && running && (now() < scanEnd || checks < 5 || (last >= HALF_MATCH && now() < scanEnd + 1.5))
+                && now() < scanEnd + 6) {
             Frame f = host.next(150);
             if (f == null) continue;
             float s = host.shamanScore(f);
             checks++;
+            last = s;
             bestScore = Math.max(bestScore, s);
             if (s >= ShamanDetector.THRESHOLD) hits++;
             if (s >= ShamanDetector.STRONG) strong = true;
@@ -197,7 +200,7 @@ public class ShamanHunterMode implements Mode {
         Log.d("shaman", String.format(java.util.Locale.US, "room %d: join %.1fs, looked %.1fs (%d checks, %.0f ms each), best %.2f",
                 hops, joinSec, scanSec, checks, scanSec * 1000 / Math.max(1, checks), bestScore));
         boolean found = strong || hits >= 2;
-        if (!found && bestScore >= 0.50f) host.saveFrame("near-miss");   // evidence for tuning
+        if (!found && bestScore >= HALF_MATCH) host.saveFrame("near-miss");   // evidence for tuning
         if (found) {
             host.saveFrame("shaman-found");
             if (!Settings.shamanAutoFight) {
@@ -208,7 +211,7 @@ public class ShamanHunterMode implements Mode {
             }
             fight();
         }
-        leaveRoom();
+        leaveRoom(!found);
     }
 
     private void fight() {
@@ -243,8 +246,15 @@ public class ShamanHunterMode implements Mode {
         }
     }
 
-    /** Presses the X until the room is gone, and returns as soon as the menu shows. */
-    private void leaveRoom() {
+    /** Above anything that isn't a Shaman, but not enough to call it one. */
+    private static final float HALF_MATCH = 0.56f;
+
+    /**
+     * Presses the X until the room is gone, and returns as soon as the menu shows. With lastLook,
+     * the picture it is about to leave on is checked first: a Shaman walking in right at the end
+     * of the scan means staying (the main loop then scans this room again).
+     */
+    private void leaveRoom(boolean lastLook) {
         if (!running) return;
         phase("leaving room");
         double start = now(), lastTap = -1, seen = -1;
@@ -256,6 +266,7 @@ public class ShamanHunterMode implements Mode {
             if (inArena(f)) {
                 seen = now();
                 if (lastTap >= 0 && now() - lastTap < RETRY_SEC + 0.2) continue;
+                if (lastLook && lastTap < 0 && host.shamanScore(f) >= ShamanDetector.THRESHOLD) return;
                 if (!tap(Detect.P_ZOBO_EXIT)) return;
                 lastTap = now();
             } else if (seen >= 0 && now() - seen > 3) return;        // some other screen: main loop decides
