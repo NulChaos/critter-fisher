@@ -224,6 +224,7 @@ public class ShamanHunterMode implements Mode {
         double ringSeen = -1, shamanSeen = start;
         float ringX = 0, ringY = 0;
         boolean jumped = false;
+        int followed = 0;                 // frames in a row on the same moving target
         while (alive && running) {
             double t = now();
             if (t - lastUse > Settings.shamanReuseSec) {          // (re)activate power-ups
@@ -242,8 +243,10 @@ public class ShamanHunterMode implements Mode {
                 if (ring != null && ring[0] >= RING_MIN) {
                     double moved = Math.hypot(ring[1] - ringX, ring[2] - ringY);
                     boolean follows = !jumped && ringSeen >= 0 && t - ringSeen < 1.5 && moved < 110;
-                    boolean hop = ringSeen >= 0 && ring[0] >= RING_SURE && moved > 200;   // on to another Zobo
+                    // on to another Zobo - but only if it was really being followed, not one false match
+                    boolean hop = followed >= 2 && ring[0] >= RING_SURE && moved > 200;
                     if (follows || face || (t - shamanSeen < 2.2 && !hop && !jumped)) {
+                        followed = follows ? followed + 1 : 0;
                         onTarget = true;
                         jumped = false;
                         ringSeen = t; ringX = ring[1]; ringY = ring[2];
