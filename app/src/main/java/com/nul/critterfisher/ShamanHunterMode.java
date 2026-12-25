@@ -17,6 +17,8 @@ public class ShamanHunterMode implements Mode {
     private volatile boolean running = false, alive = true;
     private final Bot.Status st = new Bot.Status();
     private int hunts = 0, hops = 0;
+    /** The finder already stopped for a Shaman in this room: ▶ moves on instead of counting it again. */
+    private boolean foundHere = false;
     private double lastStatus = 0;
 
     public ShamanHunterMode(Bot.Host host) { this.host = host; st.bait = "Shamans 0 · rooms 0"; }
@@ -111,6 +113,7 @@ public class ShamanHunterMode implements Mode {
             if (lobby >= 0) {
                 ZoboFarmMode.lobbyArena = lobby;
                 screenUnknownSince = -1;
+                foundHere = false;
                 if (lobby != 7) { stop("Select Vienzobo Arena (200x) in the menu, then press ▶."); continue; }
                 if (Settings.shamanHunts > 0 && hunts >= Settings.shamanHunts) {
                     stop("Done - " + hunts + " Shaman hunts"); continue;
@@ -131,7 +134,8 @@ public class ShamanHunterMode implements Mode {
                     continue;
                 }
                 problems = 0;
-                handleRoom();
+                if (foundHere) leaveRoom();
+                else handleRoom();
                 continue;
             }
             // transition, popup or something else
@@ -198,6 +202,7 @@ public class ShamanHunterMode implements Mode {
             host.saveFrame("shaman-found");
             if (!Settings.shamanAutoFight) {
                 hunts++;
+                foundHere = true;
                 stop("Shaman found! It's your turn - use Lock On + Enrage. Press ▶ to keep searching after.");
                 return;                        // stay in the room
             }

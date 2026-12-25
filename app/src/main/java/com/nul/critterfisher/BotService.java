@@ -34,6 +34,7 @@ import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.CheckBox;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.content.ContentValues;
@@ -552,12 +553,13 @@ public class BotService extends Service implements Bot.Host {
     }
 
     // ---------------------------------------------------- session / alerts
-    private long sessionStartMs = 0;
+    private long sessionStartMs = 0, sessionEndMs = 0;      // end: 0 while running
     private int sessionStartCount = 0;
     private boolean wasRunning = false, userStopped = true;
 
     private void startSession() {
         sessionStartMs = System.currentTimeMillis();
+        sessionEndMs = 0;
         sessionStartCount = current.status().catches;
         userStopped = false;
     }
@@ -861,7 +863,23 @@ public class BotService extends Service implements Bot.Host {
         settingsBox.addView(logRow);
         saveLog.setOnClickListener(v -> saveLog());
         clearLog.setOnClickListener(v -> { Log.clear(); Log.d("app", "log cleared"); refreshUi(); });
-        panel.addView(settingsBox);
+        // the list can be taller than the space under the panel's top: scroll it, so the last
+        // buttons (Save log) stay reachable
+        ScrollView settingsScroll = new ScrollView(this) {
+            @Override protected void onMeasure(int wSpec, int hSpec) {
+                int above = 0;
+                for (int k = 0; k < panel.indexOfChild(this); k++) {
+                    View c = panel.getChildAt(k);
+                    if (c.getVisibility() != View.GONE) above += c.getMeasuredHeight();
+                }
+                int room = realH - Math.max(0, panelLp.y) - above - dp(40);
+                if (MeasureSpec.getMode(hSpec) != MeasureSpec.UNSPECIFIED)
+                    room = Math.min(room, MeasureSpec.getSize(hSpec));
+                super.onMeasure(wSpec, MeasureSpec.makeMeasureSpec(Math.max(dp(80), room), MeasureSpec.AT_MOST));
+            }
+        };
+        settingsScroll.addView(settingsBox);
+        panel.addView(settingsScroll);
 
         playBtn.setOnClickListener(v -> {
             Mode m = current;
@@ -1017,7 +1035,9 @@ public class BotService extends Service implements Bot.Host {
         String label = m == null ? "" : m.counterLabel();
         String session = "";
         if (sessionStartMs > 0 && m != null) {
-            long secs = (System.currentTimeMillis() - sessionStartMs) / 1000;
+            if (shown.running) sessionEndMs = 0;
+            else if (sessionEndMs == 0) sessionEndMs = System.currentTimeMillis();
+            long secs = ((sessionEndMs > 0 ? sessionEndMs : System.currentTimeMillis()) - sessionStartMs) / 1000;
             int done = shown.catches - sessionStartCount;
             double perHour = secs > 30 ? done * 3600.0 / secs : 0;
             session = String.format("\n⏱ %d:%02d:%02d · this run %d (%.0f/h)",
