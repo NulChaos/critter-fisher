@@ -28,6 +28,8 @@ public class Bot implements Mode {
         default void release() { }
         /** Shaman match score 0..1 (OpenCV shape match in the app; portrait fallback in tests). */
         default float shamanScore(Frame f) { return Detect.bossPortrait(f) == 2 ? 1f : 0f; }
+        /** Quick version of shamanScore: only the pointer at the screen edges. */
+        default float shamanEdgeScore(Frame f) { return shamanScore(f); }
     }
 
     /** Snapshot for the overlay. */

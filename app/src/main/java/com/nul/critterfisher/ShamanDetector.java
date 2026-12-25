@@ -34,7 +34,7 @@ public class ShamanDetector {
     public static final float THRESHOLD = 0.60f;          // "decent" match
     public static final float STRONG = 0.66f;             // one of these is enough
 
-    static final double FLASH_WORK = 0.5;                 // the flash needs a little more detail
+    static final double FLASH_WORK = 0.4;                 // the flash needs a little more detail
     static final double[] FLASH_SCALES = {0.88, 1.0, 1.12};
     static final float FLASH_MIN = 0.70f, FLASH_STRONG = 0.76f;
 
@@ -129,7 +129,22 @@ public class ShamanDetector {
         return top;
     }
 
-    private float scoreInner(Detect.Frame f) {
+    /** Quick look for the edge pointer only: a fraction of the time of a full score. */
+    public synchronized float edgeScore(Detect.Frame f) {
+        shrink(f);
+        best = 0;
+        matchEdges();
+        return best;
+    }
+
+    private void matchEdges() {
+        int top = (int) (TOP * WORK), h = Math.min(small.rows(), (int) (BOTTOM * WORK)) - top;
+        match(small, new Rect(0, top, EDGE, h), marker, WORK, true);
+        if (best < STRONG) match(small, new Rect(small.cols() - EDGE, top, EDGE, h), marker, WORK, true);
+    }
+
+    /** Fills `small` with the frame's colours at the work scale. */
+    private void shrink(Detect.Frame f) {
         if (rgba.rows() != f.h || rgba.cols() != f.stride / 4) {
             rgba.release();
             rgba.create(f.h, f.stride / 4, CvType.CV_8UC4);
@@ -142,11 +157,15 @@ public class ShamanDetector {
         double toRef = 720.0 / f.w;
         Imgproc.resize(rgb, small, new Size((int) (f.w * toRef * WORK), (int) (f.h * toRef * WORK)),
                 0, 0, Imgproc.INTER_AREA);
+    }
+
+    private float scoreInner(Detect.Frame f) {
+        shrink(f);
+        double toRef = 720.0 / f.w;
         best = 0;
         bx = by = -1;
         int w = small.cols(), top = (int) (TOP * WORK), h = Math.min(small.rows(), (int) (BOTTOM * WORK)) - top;
-        match(small, new Rect(0, top, EDGE, h), marker, WORK, true);
-        if (best < STRONG) match(small, new Rect(w - EDGE, top, EDGE, h), marker, WORK, true);
+        matchEdges();
         if (best < STRONG) match(small, new Rect(0, top, w, h), sprite, WORK, true);
         if (best < STRONG) {
             Mat red = flashImage(f, (int) (f.w * toRef * FLASH_WORK), (int) (f.h * toRef * FLASH_WORK));

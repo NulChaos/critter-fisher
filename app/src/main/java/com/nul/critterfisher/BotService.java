@@ -125,6 +125,11 @@ public class BotService extends Service implements Bot.Host {
             if (!Settings.autoSwitch || modes == null) return;
             Detect.Screen s = lastScreen;
             long now = System.currentTimeMillis();
+            // the open settings cover most of the game, so it can look like another screen
+            if (settingsBox != null && settingsBox.getVisibility() == View.VISIBLE) {
+                candidateSince = now;
+                return;
+            }
             if (s != candidate) { candidate = s; candidateSince = now; return; }
             if (now - candidateSince < 1000) return;           // must be stable for 1 s
             if (manualOverrideScreen != null) {
@@ -466,6 +471,11 @@ public class BotService extends Service implements Bot.Host {
         ShamanDetector d = shamanDetector;
         if (d == null) return Detect.bossPortrait(f) == 2 ? 1f : 0f;
         return d.score(f);
+    }
+
+    @Override public float shamanEdgeScore(Detect.Frame f) {
+        ShamanDetector d = shamanDetector;
+        return d == null ? shamanScore(f) : d.edgeScore(f);
     }
 
     // ---------------------------------------------------- frame saving (debug)

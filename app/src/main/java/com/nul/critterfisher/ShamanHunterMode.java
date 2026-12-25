@@ -266,7 +266,12 @@ public class ShamanHunterMode implements Mode {
             if (inArena(f)) {
                 seen = now();
                 if (lastTap >= 0 && now() - lastTap < RETRY_SEC + 0.2) continue;
-                if (lastLook && lastTap < 0 && host.shamanScore(f) >= ShamanDetector.THRESHOLD) return;
+                if (lastLook && lastTap < 0) {
+                    if (host.shamanScore(f) >= ShamanDetector.THRESHOLD) return;
+                    // that took a few tenths of a second: a quick look at the edges right before the tap
+                    Frame g = host.next(60);
+                    if (g != null && inArena(g) && host.shamanEdgeScore(g) >= ShamanDetector.THRESHOLD) return;
+                }
                 if (!tap(Detect.P_ZOBO_EXIT)) return;
                 lastTap = now();
             } else if (seen >= 0 && now() - seen > 3) return;        // some other screen: main loop decides
