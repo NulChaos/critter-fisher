@@ -425,7 +425,17 @@ public class BotService extends Service implements Bot.Host {
         return x >= lp.x - m && x <= lp.x + pv.getWidth() + m && y >= lp.y - m && y <= lp.y + pv.getHeight() + m;
     }
 
+    // A tap sent while a real finger is down can be left pressed for good (seen on Android 15 / MuMu:
+    // the finger was dragging the panel), and Android then rejects every later tap.
+    private volatile boolean panelFinger = false;
+    private volatile long panelLiftNs = System.nanoTime() - 1_000_000_000L;
+
+    @Override public boolean panelTouched() {
+        return panelFinger || System.nanoTime() - panelLiftNs < 250_000_000L;
+    }
+
     @Override public boolean hold(float[] a, float[] b, long ms) {
+        if (panelTouched()) return true;
         if (coveredByOverlay(a[0], a[1])) return true;        // would press our own panel
         if (coveredByOverlay(b[0], b[1])) b = a;
         float kx = realW / Detect.REF_W, ky = realH / Detect.REF_H;
@@ -447,6 +457,7 @@ public class BotService extends Service implements Bot.Host {
             try { Thread.sleep(wait / 1_000_000L, (int) (wait % 1_000_000L)); }
             catch (InterruptedException e) { return false; }
         }
+        if (panelTouched()) return true;        // checked last, right before the tap goes out
         lastTapNs = System.nanoTime();
         float x = p[0], y = p[1];
         if (Settings.tapJitter) {               // small random offset so taps aren't pixel-identical
@@ -687,7 +698,18 @@ public class BotService extends Service implements Bot.Host {
 
     private void buildOverlay() {
         // ---- control panel
-        panel = new LinearLayout(this);
+        panelFinger = false;
+        panel = new LinearLayout(this) {
+            @Override public boolean dispatchTouchEvent(MotionEvent e) {
+                int a = e.getActionMasked();
+                if (a == MotionEvent.ACTION_DOWN) panelFinger = true;
+                else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                    panelLiftNs = System.nanoTime();
+                    panelFinger = false;
+                }
+                return super.dispatchTouchEvent(e);
+            }
+        };
         panel.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(0xE6182030);

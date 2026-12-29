@@ -19,6 +19,8 @@ public class Bot implements Mode {
         default void saveFrame(String tag) { }
         /** True if a reference-space point is under the app's own panel (taps there hit the panel). */
         default boolean coveredByOverlay(float refX, float refY) { return false; }
+        /** True while a real finger is on the app's own panel: no taps may be sent then. */
+        default boolean panelTouched() { return false; }
         /** One press of `ms` that moves in a straight line from one reference point to another. */
         default boolean hold(float[] from, float[] to, long ms) { return tap(from); }
         /** True while the last hold() press is still down. */
@@ -117,6 +119,7 @@ public class Bot implements Mode {
 
     private boolean tap(float[] p) {
         if (!running || !alive) return false;        // paused in the middle of something: hands off
+        if (host.panelTouched()) return false;
         if (host.coveredByOverlay(p[0], p[1])) {
             msg("The panel is covering a button - drag it away (hold \"≡ CF\")");
             return false;
@@ -142,6 +145,14 @@ public class Bot implements Mode {
                 stuckState = null;
                 unknownSince = catchSince = noFrameSince = calTapT = -1;
                 unknownTaps = 0;
+            }
+            if (host.panelTouched()) {               // being dragged or pressed: wait for the finger to lift
+                tracker.reset();
+                calTapT = -1;
+                stuckState = null;
+                lastKnownT = now();
+                sleepMs(20);
+                continue;
             }
             Frame f = host.next(80);
             if (f == null) {
@@ -268,7 +279,8 @@ public class Bot implements Mode {
         if (castsWithoutProgress > 4) {
             running = false;
             castsWithoutProgress = 0;
-            msg("Cast isn't starting - out of rods? Paused.");
+            Log.d("fish", "5 cast taps, no cast - paused");
+            msg("Cast isn't starting. Out of rods? If not, turn \"Critter Fisher taps\" off and on in Accessibility.");
             return;
         }
         sleepMs(1000);
