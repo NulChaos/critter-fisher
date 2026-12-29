@@ -442,6 +442,12 @@ public class BotService extends Service implements Bot.Host {
         return TapService.hold(a[0] * kx, a[1] * ky, b[0] * kx, b[1] * ky, ms);
     }
 
+    @Override public void unstick(float[] a, float[] b) {
+        if (panelTouched() || coveredByOverlay(a[0], a[1]) || coveredByOverlay(b[0], b[1])) return;
+        float kx = realW / Detect.REF_W, ky = realH / Detect.REF_H;
+        TapService.unstick(a[0] * kx, a[1] * ky, b[0] * kx, b[1] * ky);
+    }
+
     @Override public boolean holdBusy() { return TapService.isBusy(); }
     @Override public boolean tapServiceOn() { return TapService.instance != null; }
 

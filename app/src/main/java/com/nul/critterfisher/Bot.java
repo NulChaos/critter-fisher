@@ -21,6 +21,8 @@ public class Bot implements Mode {
         default boolean coveredByOverlay(float refX, float refY) { return false; }
         /** True while a real finger is on the app's own panel: no taps may be sent then. */
         default boolean panelTouched() { return false; }
+        /** Clear a tap that Android still thinks is pressed (see TapService.unstick). */
+        default void unstick(float[] a, float[] b) { }
         /** One press of `ms` that moves in a straight line from one reference point to another. */
         default boolean hold(float[] from, float[] to, long ms) { return tap(from); }
         /** True while the last hold() press is still down. */
@@ -264,6 +266,9 @@ public class Bot implements Mode {
         }
     }
 
+    /** Two spots on open water: nothing there reacts to a tap on the idle screen. */
+    static final float[] P_UNSTICK_A = {400, 1150}, P_UNSTICK_B = {520, 1150};
+
     private void handleIdle(Frame f) {
         double t = now();
         boolean cloverChanged = verifiedMask != null
@@ -276,11 +281,18 @@ public class Bot implements Mode {
         }
         if (!tap(Detect.P_CAST_BTN)) { sleepMs(1000); return; }
         castsWithoutProgress++;
+        if (castsWithoutProgress == 3) {             // taps may be getting rejected: clear a stuck one
+            sleepMs(1000);
+            Log.d("fish", "3 cast taps, no cast - clearing a possible stuck tap");
+            if (running && !host.panelTouched()) host.unstick(P_UNSTICK_A, P_UNSTICK_B);
+            sleepMs(400);
+            return;
+        }
         if (castsWithoutProgress > 4) {
             running = false;
             castsWithoutProgress = 0;
             Log.d("fish", "5 cast taps, no cast - paused");
-            msg("Cast isn't starting. Out of rods? If not, turn \"Critter Fisher taps\" off and on in Accessibility.");
+            msg("Cast isn't starting. Out of rods? If not, restart the phone or emulator.");
             return;
         }
         sleepMs(1000);

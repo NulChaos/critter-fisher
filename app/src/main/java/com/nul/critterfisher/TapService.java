@@ -51,6 +51,25 @@ public class TapService extends AccessibilityService {
     /** Stop holding: the press that is down ends by itself. */
     public static synchronized void release() { current = null; }
 
+    /**
+     * Clears a tap that Android still counts as pressed. If a tap overlaps a real finger it can go
+     * down as finger 1, while its release is sent as finger 0 and rejected; from then on every tap is
+     * rejected, even after a reinstall. Here two fingers go down and finger 1 lifts last, so
+     * the final release matches the stuck one. With nothing stuck it is just a two-finger tap.
+     */
+    public static synchronized boolean unstick(float x0, float y0, float x1, float y1) {
+        TapService s = instance;
+        if (s == null) return false;
+        release();
+        Path a = new Path(), b = new Path();
+        a.moveTo(x0, y0);
+        b.moveTo(x1, y1);
+        return s.dispatchGesture(new GestureDescription.Builder()
+                .addStroke(new GestureDescription.StrokeDescription(a, 0, 40))
+                .addStroke(new GestureDescription.StrokeDescription(b, 0, 90))
+                .build(), null, null);
+    }
+
     /** Tap at absolute screen pixels. Returns false if the service is off. */
     public static boolean tap(float x, float y) {
         TapService s = instance;

@@ -18,6 +18,33 @@ public class BotPanelTouchTest {
         return f;
     }
 
+    @Test public void clearsAStuckTapOnceBeforeGivingUp() throws Exception {
+        final Detect.Frame f = idle();
+        final AtomicInteger taps = new AtomicInteger(), clears = new AtomicInteger(), tapsBefore = new AtomicInteger();
+        Bot bot = new Bot(new Bot.Host() {
+            @Override public Detect.Frame next(long timeoutMs) { f.timeNs = System.nanoTime(); return f; }
+            @Override public boolean tap(float[] p) { taps.incrementAndGet(); return true; }
+            @Override public void onStatus(Bot.Status s) { }
+            @Override public void unstick(float[] a, float[] b) { clears.incrementAndGet(); tapsBefore.set(taps.get()); }
+        });
+        boolean bait = Settings.useBait;
+        Settings.useBait = false;
+        Thread t = new Thread(bot);
+        try {
+            bot.setRunning(true);
+            t.start();
+            for (int i = 0; i < 100 && bot.isRunning(); i++) Thread.sleep(100);
+            assertFalse("still running", bot.isRunning());
+            assertEquals(1, clears.get());
+            assertEquals(3, tapsBefore.get());
+            assertEquals(5, taps.get());
+        } finally {
+            bot.kill();
+            t.join(2000);
+            Settings.useBait = bait;
+        }
+    }
+
     @Test public void noTapsWhileTheFingerIsOnThePanel() throws Exception {
         final Detect.Frame f = idle();
         assertEquals(Detect.State.IDLE, Detect.stateOf(f, null));
